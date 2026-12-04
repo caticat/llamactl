@@ -69,10 +69,10 @@ func TestUnsetupSeparatesDownloadCaches(t *testing.T) {
 func TestGroupedMenuAndAliasPrompt(t *testing.T) {
 	a := newTestApp(t)
 	var out bytes.Buffer
-	// Open models submenu (5), cancel back to main menu (0), then pick setup (1).
-	m := testMenu("5\n0\n1\n", &out)
+	// Open Models submenu (2), cancel back to main menu (0), open Engine submenu (3), pick update (2).
+	m := testMenu("2\n0\n3\n2\n", &out)
 	cmd, err := m.command(a)
-	if err != nil || len(cmd) != 1 || cmd[0] != "setup" {
+	if err != nil || len(cmd) != 1 || cmd[0] != "update" {
 		t.Fatalf("command = %v, err = %v", cmd, err)
 	}
 	text := out.String()
@@ -81,6 +81,9 @@ func TestGroupedMenuAndAliasPrompt(t *testing.T) {
 	}
 	if strings.Contains(text, "Next page") {
 		t.Fatalf("main menu should fit on one page:\n%s", text)
+	}
+	if !strings.Contains(text, "Engine (llama.cpp)") {
+		t.Fatalf("expected Engine submenu in output:\n%s", text)
 	}
 
 	out.Reset()

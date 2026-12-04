@@ -16,10 +16,10 @@ Windows 11 x64 的 llama.cpp 管理器。直接管理原版 llama.cpp Router，�
 .\llamactl.exe
 ```
 
-主菜单顶部会显示当前引擎、Router 状态和模型数量，按顺序执行即可：
+主菜单顶部会显示当前引擎、Router 状态和模型数量，按功能分为 **启停 / Models / Engine / Connection & API key / Settings & updates**，首次使用按顺序操作即可：
 
 1. **准备引擎（`setup`）**：选择 CPU、Vulkan 或 CUDA。首次运行若检测到 NVIDIA 驱动，按 Enter 默认选 CUDA，并根据本机驱动支持的最高 CUDA 版本自动匹配兼容的 CUDA 包与配套 DLL（无需装 CUDA Toolkit）；否则默认选 CPU。
-2. **推荐并安装模型（`recommend`）**：按当前空闲显存和内存列出推荐模型，可直接按编号一键安装；也可以选 `install` 搜索 Hugging Face 仓库，或选 `import` 导入本地 GGUF。
+2. **推荐并安装模型（`Models` → `recommend`）**：按当前空闲显存和内存列出多系列推荐模型（标注 `[General]` / `[Reasoning]` / `[Coding]`），可直接按编号一键安装；也可以选 `install` 搜索 Hugging Face 仓库，或选 `import` 导入本地 GGUF。
 3. **启动服务（`start`）**：启动 Router 后会自动显示完整的客户端连接信息。
 
 也可以在 PowerShell 直接逐条运行命令行：
@@ -63,18 +63,17 @@ Windows 11 x64 的 llama.cpp 管理器。直接管理原版 llama.cpp Router，�
 
 | 分类 | 命令 | 说明 |
 | --- | --- | --- |
-| **准备与模型** | `setup [--backend cpu\|vulkan\|cuda]` | 下载并准备 llama.cpp 引擎及配套 DLL |
-| | `recommend [--refresh] [--cpu \| --vram-mib N]` | 按当前空闲显存/内存推荐模型（交互模式可直接安装） |
-| | `search [--limit N] [--urls] QUERY` | 搜索 Hugging Face GGUF 仓库 |
-| | `install OWNER/REPO FILE [ALIAS]` | 下载并注册单文件 GGUF（默认别名自动规范化） |
-| | `import FILE [ALIAS]` | 复制并注册本地 GGUF |
-| | `list` / `uninstall ALIAS` | 查看或删除本地模型 |
 | **启停与连接** | `start` / `restart [--port PORT] [--yes]` | 启动或重启 Router（默认端口 8080，`--yes` 缺引擎时自动装 CPU） |
-| | `status` / `stop` | 查看状态与连接信息，或停止 Router |
-| | `key [path\|show\|rotate]` | 查看密钥路径、明文或更换密钥（`rotate` 需先 `stop`） |
-| **更新与维护** | `update [--tag TAG]` / `rollback` | 更新当前后端引擎或回滚到上一版本 |
-| | `self-update` / `version` | 更新 llamactl 本身，或查看 CLI 与引擎版本 |
-| | `unsetup [--yes]` | 停止服务并删除引擎与引擎缓存，保留模型和配置 |
+| | `stop` / `status` | 停止 Router，或查看运行状态与完整连接信息 |
+| | `key [show\|path\|rotate]` | 显示 API Key、密钥文件路径或更换密钥（`rotate` 需先 `stop`） |
+| **模型管理** | `recommend [--refresh] [--cpu \| --vram-mib N]` | 按当前空闲显存/内存推荐模型（交互模式可直接一键安装） |
+| | `install OWNER/REPO FILE [ALIAS]` | 下载并注册单文件 GGUF（默认别名自动规范化） |
+| | `list` / `import FILE [ALIAS]` / `uninstall ALIAS` | 查看、导入本地 GGUF 或删除本地模型 |
+| | `search [--limit N] [--urls] QUERY` | 搜索 Hugging Face GGUF 仓库 |
+| **引擎管理** | `setup [--backend cpu\|vulkan\|cuda]` | 准备或切换 llama.cpp 后端（直链基线包，免 GitHub API 限流） |
+| | `update [--tag TAG]` / `rollback` | 升级当前后端的 llama.cpp 或回滚到上一版本 |
+| | `unsetup [--yes]` | 停止服务并移除引擎与引擎缓存，保留模型和配置 |
+| **工具与设置** | `self-update` / `version` | 更新 llamactl 本身，或查看 CLI 与引擎版本 |
 | | `register` / `unregister` | 添加或移除当前用户 PATH |
 
 > 全局参数：`--data ABSOLUTE_PATH` 放在命令前可指定独立数据目录（也支持环境变量 `LLAMACTL_DATA`，命令行优先）。`NO_COLOR=1` 可关闭终端颜色。

@@ -140,46 +140,64 @@ func (a app) menuSummary() string {
 func (m *menu) command(a app) ([]string, error) {
 	for {
 		running, _, _ := a.isRunning()
+		engine := "none"
+		if s, err := a.settings(); err == nil && s.Engine != "" {
+			engine = selectedBackend(s.Engine)
+		}
+		models := 0
+		if aliases, err := a.modelAliases(); err == nil {
+			models = len(aliases)
+		}
 		fmt.Fprintln(m.out, a.menuSummary())
 		var actions [][]string
 		var labels []string
-		if running {
+		switch {
+		case running:
 			actions = [][]string{
 				{"stop"},
 				{"restart"},
-				{"status"},
-				{"recommend"},
-				{"install"},
 				{"_models"},
-				{"setup"},
-				{"_maintain"},
+				{"_engine"},
+				{"_connect"},
+				{"_settings"},
 			}
 			labels = []string{
 				"Stop Router (stop)",
 				"Restart Router (restart)",
-				"Connection info & status (status)",
-				"Recommend & install a model (recommend)",
-				"Install a model from Hugging Face (install)",
-				"Models: list / import / remove / search ...",
-				"Set up or switch engine (setup)",
-				"Maintenance, key & updates ...",
+				fmt.Sprintf("Models (%d) ...", models),
+				fmt.Sprintf("Engine (%s) ...", engine),
+				"Connection & API key ...",
+				"Settings & updates ...",
 			}
-		} else {
+		case engine == "none":
 			actions = [][]string{
 				{"setup"},
-				{"recommend"},
-				{"install"},
-				{"start"},
 				{"_models"},
-				{"_maintain"},
+				{"_engine"},
+				{"_connect"},
+				{"_settings"},
 			}
 			labels = []string{
-				"Set up or switch engine (setup)",
-				"Recommend & install a model (recommend)",
-				"Install a model from Hugging Face (install)",
+				"Set up engine (setup)",
+				fmt.Sprintf("Models (%d) ...", models),
+				"Engine (not set up) ...",
+				"Connection & API key ...",
+				"Settings & updates ...",
+			}
+		default:
+			actions = [][]string{
+				{"start"},
+				{"_models"},
+				{"_engine"},
+				{"_connect"},
+				{"_settings"},
+			}
+			labels = []string{
 				"Start Router (start)",
-				"Models: list / import / remove / search ...",
-				"Status, key, updates & maintenance ...",
+				fmt.Sprintf("Models (%d) ...", models),
+				fmt.Sprintf("Engine (%s) ...", engine),
+				"Connection & API key ...",
+				"Settings & updates ...",
 			}
 		}
 		index, err := m.choose("llamactl "+version, labels, -1)
@@ -187,35 +205,39 @@ func (m *menu) command(a app) ([]string, error) {
 			return nil, err
 		}
 		picked := actions[index]
+		var sub []string
 		switch picked[0] {
 		case "_models":
-			sub, err := m.modelsSubmenu()
-			if errors.Is(err, errCancelled) {
-				fmt.Fprintln(m.out)
-				continue
-			}
-			return sub, err
-		case "_maintain":
-			sub, err := m.maintenanceSubmenu()
-			if errors.Is(err, errCancelled) {
-				fmt.Fprintln(m.out)
-				continue
-			}
-			return sub, err
+			sub, err = m.modelsSubmenu()
+		case "_engine":
+			sub, err = m.engineSubmenu()
+		case "_connect":
+			sub, err = m.connectSubmenu()
+		case "_settings":
+			sub, err = m.settingsSubmenu()
 		default:
 			return picked, nil
 		}
+		if errors.Is(err, errCancelled) {
+			fmt.Fprintln(m.out)
+			continue
+		}
+		return sub, err
 	}
 }
 
 func (m *menu) modelsSubmenu() ([]string, error) {
 	actions := [][]string{
+		{"recommend"},
+		{"install"},
 		{"list"},
 		{"import"},
 		{"uninstall"},
 		{"search"},
 	}
 	labels := []string{
+		"Recommend & install a model (recommend)",
+		"Install a model from Hugging Face (install)",
 		"List installed models (list)",
 		"Import a local GGUF file (import)",
 		"Remove a model (uninstall)",
@@ -228,32 +250,68 @@ func (m *menu) modelsSubmenu() ([]string, error) {
 	return actions[index], nil
 }
 
-func (m *menu) maintenanceSubmenu() ([]string, error) {
+func (m *menu) engineSubmenu() ([]string, error) {
 	actions := [][]string{
-		{"status"},
-		{"key"},
+		{"setup"},
 		{"update"},
 		{"rollback"},
+		{"unsetup"},
+	}
+	labels := []string{
+		"Prepare or switch backend: CPU / Vulkan / CUDA (setup)",
+		"Update to latest llama.cpp for current backend (update)",
+		"Roll back to previous llama.cpp engine (rollback)",
+		"Remove engines and keep models/settings (unsetup)",
+	}
+	index, err := m.choose("Engine (llama.cpp)", labels, -1)
+	if err != nil {
+		return nil, err
+	}
+	return actions[index], nil
+}
+
+func (m *menu) connectSubmenu() ([]string, error) {
+	actions := [][]string{
+		{"status"},
+		{"key", "show"},
+		{"key", "path"},
+		{"key", "rotate"},
+	}
+	labels := []string{
+		"Show Router status & connection info (status)",
+		"Print the current API key (key show)",
+		"Show API key file location (key path)",
+		"Rotate API key (key rotate)",
+	}
+	index, err := m.choose("Connection & API key", labels, -1)
+	if err != nil {
+		return nil, err
+	}
+	picked := actions[index]
+	if len(picked) == 2 && picked[1] == "rotate" {
+		if _, err := m.choose("Replace the current API key?", []string{"Rotate key"}, -1); err != nil {
+			return nil, err
+		}
+	}
+	return picked, nil
+}
+
+func (m *menu) settingsSubmenu() ([]string, error) {
+	actions := [][]string{
 		{"self-update"},
 		{"version"},
-		{"unsetup"},
 		{"register"},
 		{"unregister"},
 		{"help"},
 	}
 	labels := []string{
-		"Show Router status (status)",
-		"Manage API key (key)",
-		"Update llama.cpp engine (update)",
-		"Roll back llama.cpp engine (rollback)",
 		"Update llamactl itself (self-update)",
-		"Show versions (version)",
-		"Remove engines and keep models (unsetup)",
+		"Show CLI and engine versions (version)",
 		"Add llamactl to user PATH (register)",
 		"Remove llamactl from user PATH (unregister)",
 		"Show command help (help)",
 	}
-	index, err := m.choose("Maintenance & settings", labels, -1)
+	index, err := m.choose("Settings & updates", labels, -1)
 	if err != nil {
 		return nil, err
 	}

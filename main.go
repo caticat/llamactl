@@ -15,36 +15,38 @@ import (
 	"strings"
 )
 
-var version = "0.4.13"
+var version = "0.4.14"
 
 const help = `llamactl [--data ABSOLUTE_PATH] COMMAND
 
 Run without a command to open the interactive menu.
 Use --help to show this reference.
 
-Set up and add models
-  setup [--backend cpu|vulkan|cuda]             Prepare the llama.cpp engine
-  recommend [--refresh] [--cpu | --vram-mib N]    Suggest models for this PC
-  search [--limit N] [--urls] QUERY              Search Hugging Face GGUF repositories
-  install OWNER/REPO FILE [ALIAS]                Download and register a GGUF model
-  import FILE [ALIAS]                            Copy and register a local GGUF
-  list                                           Show local model aliases
-
-Run the Router
-  start [--yes] [--port PORT]                    Start the Router
-  status                                         Show Router status and backend
+Run & connect
+  start [--port PORT] [--yes]                    Start the Router
   stop                                           Stop the Router
-  restart [--yes] [--port PORT]                  Restart the Router
-  key [path|show|rotate]                         Locate, display or rotate the Router key
+  restart [--port PORT] [--yes]                  Restart the Router
+  status                                         Show Router status and connection info
+  key [show|path|rotate]                         Show, locate or rotate the API key
 
-Update and maintain
-  update [--tag TAG]                             Update llama.cpp for the current backend
-  self-update                                    Update llamactl from GitHub Releases
-  rollback                                       Select the preceding llama.cpp engine
-  version                                        Show CLI and engine versions
+Models
+  recommend [--refresh] [--cpu | --vram-mib N]   Suggest models for this PC
+  install OWNER/REPO FILE [ALIAS]                Download and register a GGUF model
+  list                                           Show local model aliases
+  import FILE [ALIAS]                            Copy and register a local GGUF
   uninstall ALIAS                                Remove a local model
-  unsetup [--yes]                                 Remove engines and keep model data
-  register | unregister                          Manage the current user's PATH
+  search [--limit N] [--urls] QUERY              Search Hugging Face GGUF repositories
+
+Engine (llama.cpp)
+  setup [--backend cpu|vulkan|cuda]              Prepare or switch the llama.cpp backend
+  update [--tag TAG]                             Update llama.cpp for the current backend
+  rollback                                       Switch back to the previous engine
+  unsetup [--yes]                                Remove engines and keep models/settings
+
+Settings & updates
+  self-update                                    Update llamactl from GitHub Releases
+  version                                        Show CLI and engine versions
+  register | unregister                          Add or remove llamactl from user PATH
 
 `
 
@@ -53,7 +55,7 @@ func printHelp() {
 		switch {
 		case strings.HasPrefix(line, "llamactl "):
 			fmt.Println(styled(os.Stdout, bold, line))
-		case line == "Set up and add models" || line == "Run the Router" || line == "Update and maintain":
+		case line == "Run & connect" || line == "Models" || line == "Engine (llama.cpp)" || line == "Settings & updates":
 			fmt.Println(styled(os.Stdout, cyan, line))
 		case strings.HasPrefix(line, "  "):
 			if idx := strings.Index(line, "   "); idx > 2 {
