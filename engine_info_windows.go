@@ -152,9 +152,49 @@ func singleLine(value string) string {
 	}, value)
 }
 
+var cudaVersionPattern = regexp.MustCompile(`CUDA Version:\s*([0-9]+)\.([0-9]+)`)
+var cudaBackendPattern = regexp.MustCompile(`-cuda-[0-9]+\.[0-9]+$`)
+
+func parseCUDAVersion(value string) ([2]int, bool) {
+	majorText, minorText, ok := strings.Cut(value, ".")
+	if !ok {
+		return [2]int{}, false
+	}
+	major, err1 := strconv.Atoi(majorText)
+	minor, err2 := strconv.Atoi(minorText)
+	if err1 != nil || err2 != nil || major < 0 || minor < 0 {
+		return [2]int{}, false
+	}
+	return [2]int{major, minor}, true
+}
+
+func cudaLessOrEqual(a, b [2]int) bool {
+	return a[0] < b[0] || (a[0] == b[0] && a[1] <= b[1])
+}
+
+func parseDriverCUDA(output string) ([2]int, bool) {
+	groups := cudaVersionPattern.FindStringSubmatch(output)
+	if groups == nil {
+		return [2]int{}, false
+	}
+	return parseCUDAVersion(groups[1] + "." + groups[2])
+}
+
+func driverCUDAVersion() ([2]int, bool) {
+	smi, err := exec.LookPath("nvidia-smi.exe")
+	if err != nil {
+		return [2]int{}, false
+	}
+	output, err := readTool(smi)
+	if err != nil {
+		return [2]int{}, false
+	}
+	return parseDriverCUDA(output)
+}
+
 func selectedBackend(id string) string {
 	switch {
-	case strings.HasSuffix(id, "-cuda-12.4"):
+	case cudaBackendPattern.MatchString(id):
 		return "CUDA"
 	case strings.HasSuffix(id, "-vulkan"):
 		return "Vulkan"

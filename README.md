@@ -18,7 +18,7 @@ Windows 11 x64 的 llama.cpp 管理器。直接管理原版 llama.cpp Router，�
 
 主菜单顶部会显示当前引擎、Router 状态和模型数量，按顺序执行即可：
 
-1. **准备引擎（`setup`）**：选择 CPU、Vulkan 或 CUDA。首次运行若检测到 NVIDIA 驱动，按 Enter 默认选 CUDA（配套 DLL 自动下载，无需装 CUDA Toolkit），否则默认选 CPU。
+1. **准备引擎（`setup`）**：选择 CPU、Vulkan 或 CUDA。首次运行若检测到 NVIDIA 驱动，按 Enter 默认选 CUDA，并根据本机驱动支持的最高 CUDA 版本自动匹配兼容的 CUDA 包与配套 DLL（无需装 CUDA Toolkit）；否则默认选 CPU。
 2. **推荐并安装模型（`recommend`）**：按当前空闲显存和内存列出推荐模型，可直接按编号一键安装；也可以选 `install` 搜索 Hugging Face 仓库，或选 `import` 导入本地 GGUF。
 3. **启动服务（`start`）**：启动 Router 后会自动显示完整的客户端连接信息。
 

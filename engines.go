@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -40,15 +41,74 @@ func (r release) packages(backend string) []releaseAsset {
 			break
 		}
 	}
-	if backend == "cuda-12.4" && len(selected) > 0 {
+	if strings.HasPrefix(backend, "cuda-") && len(selected) > 0 {
 		for _, asset := range r.Assets {
-			if asset.Name == "cudart-llama-bin-win-cuda-12.4-x64.zip" {
+			if asset.Name == "cudart-llama-bin-win-"+backend+"-x64.zip" {
 				return append(selected, asset)
 			}
 		}
 		return nil
 	}
 	return selected
+}
+
+type cudaCandidate struct {
+	backend string
+	version [2]int
+	assets  []releaseAsset
+}
+
+func (r release) cudaCandidates() []cudaCandidate {
+	prefix := "llama-" + r.Tag + "-bin-win-cuda-"
+	const suffix = "-x64.zip"
+	var list []cudaCandidate
+	for _, asset := range r.Assets {
+		if !strings.HasPrefix(asset.Name, prefix) || !strings.HasSuffix(asset.Name, suffix) {
+			continue
+		}
+		verText := strings.TrimSuffix(strings.TrimPrefix(asset.Name, prefix), suffix)
+		ver, ok := parseCUDAVersion(verText)
+		if !ok {
+			continue
+		}
+		backend := "cuda-" + verText
+		assets := r.packages(backend)
+		if len(assets) == 2 {
+			list = append(list, cudaCandidate{backend: backend, version: ver, assets: assets})
+		}
+	}
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].version[0] != list[j].version[0] {
+			return list[i].version[0] > list[j].version[0]
+		}
+		return list[i].version[1] > list[j].version[1]
+	})
+	return list
+}
+
+func (r release) resolveBackend(family string, maxCUDA [2]int, hasMaxCUDA bool) (string, []releaseAsset, []string) {
+	if family != "cuda" {
+		return family, r.packages(family), nil
+	}
+	candidates := r.cudaCandidates()
+	if len(candidates) == 0 {
+		return "", nil, nil
+	}
+	available := make([]string, len(candidates))
+	for i, c := range candidates {
+		available[i] = c.backend
+	}
+	if !hasMaxCUDA {
+		// Without driver info, pick the lowest CUDA version for widest compatibility.
+		pick := candidates[len(candidates)-1]
+		return pick.backend, pick.assets, available
+	}
+	for _, c := range candidates {
+		if cudaLessOrEqual(c.version, maxCUDA) {
+			return c.backend, c.assets, available
+		}
+	}
+	return "", nil, available
 }
 
 func (a app) engine(id string) (string, error) {
@@ -74,9 +134,14 @@ func (a app) update(tag string) error {
 	if err != nil {
 		return err
 	}
-	backend, err := backendPackage("", s.Engine)
+	family, err := backendFamily("", s.Engine)
 	if err != nil {
 		return err
+	}
+	var maxCUDA [2]int
+	var hasMaxCUDA bool
+	if family == "cuda" {
+		maxCUDA, hasMaxCUDA = driverCUDAVersion()
 	}
 	var releases []release
 	if tag != "" {
@@ -93,9 +158,13 @@ func (a app) update(tag string) error {
 			return err
 		}
 	}
+	var incompatibleAvailable []string
 	for _, r := range releases {
-		assets := r.packages(backend)
+		backend, assets, available := r.resolveBackend(family, maxCUDA, hasMaxCUDA)
 		if len(assets) == 0 {
+			if len(available) > 0 && len(incompatibleAvailable) == 0 {
+				incompatibleAvailable = available
+			}
 			continue
 		}
 		id := r.Tag + "-" + backend
@@ -110,6 +179,9 @@ func (a app) update(tag string) error {
 		}
 		success("Selected " + id + " (restart a running Router to use it)")
 		return nil
+	}
+	if len(incompatibleAvailable) > 0 && hasMaxCUDA {
+		return fmt.Errorf("no CUDA release package compatible with driver CUDA %d.%d (available: %s); update your NVIDIA driver", maxCUDA[0], maxCUDA[1], strings.Join(incompatibleAvailable, ", "))
 	}
 	return errors.New("no matching official Windows x64 release assets found")
 }

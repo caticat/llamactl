@@ -18,13 +18,15 @@ var bootstrapRelease = release{Tag: bootstrapTag, Assets: []releaseAsset{
 	pinnedAsset("llama-b12974-bin-win-vulkan-x64.zip", "ea56fbda61c95ec5a139d9eb309c799ae4f7bbc016c80e1fbf3c158af86c8eb9", 38599402),
 	pinnedAsset("llama-b12974-bin-win-cuda-12.4-x64.zip", "7a20f8becceb229d5f3d7b1862cbfeba0966b566da084735d747f9fab5efe8d5", 375547515),
 	pinnedAsset("cudart-llama-bin-win-cuda-12.4-x64.zip", "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6", 391443627),
+	pinnedAsset("llama-b12974-bin-win-cuda-13.5-x64.zip", "e86ef731b078db3171dedf916c7927dfc77a59addac2ee51982bfcca80a01a70", 234761108),
+	pinnedAsset("cudart-llama-bin-win-cuda-13.5-x64.zip", "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba", 426314199),
 }}
 
 func pinnedAsset(name, hash string, size int64) releaseAsset {
 	return releaseAsset{Name: name, URL: bootstrapURL + name, Digest: "sha256:" + hash, Size: size}
 }
 
-func backendPackage(requested, engine string) (string, error) {
+func backendFamily(requested, engine string) (string, error) {
 	if requested == "" {
 		switch selectedBackend(engine) {
 		case "CUDA":
@@ -36,10 +38,8 @@ func backendPackage(requested, engine string) (string, error) {
 		}
 	}
 	switch requested {
-	case "cpu", "vulkan":
+	case "cpu", "vulkan", "cuda":
 		return requested, nil
-	case "cuda":
-		return "cuda-12.4", nil
 	default:
 		return "", errors.New("backend must be cpu, vulkan or cuda")
 	}
@@ -53,9 +53,21 @@ func (a app) setup(requested string) error {
 	if err != nil {
 		return err
 	}
-	backend, err := backendPackage(requested, s.Engine)
+	family, err := backendFamily(requested, s.Engine)
 	if err != nil {
 		return err
+	}
+	var maxCUDA [2]int
+	var hasMaxCUDA bool
+	if family == "cuda" {
+		maxCUDA, hasMaxCUDA = driverCUDAVersion()
+	}
+	backend, assets, available := bootstrapRelease.resolveBackend(family, maxCUDA, hasMaxCUDA)
+	if len(assets) == 0 {
+		if len(available) > 0 && hasMaxCUDA {
+			return fmt.Errorf("no CUDA package compatible with driver CUDA %d.%d (available: %s); update your NVIDIA driver", maxCUDA[0], maxCUDA[1], strings.Join(available, ", "))
+		}
+		return errors.New("no matching bootstrap engine package found")
 	}
 	id, err := a.installedBackend(s.Engine, backend)
 	if err != nil {
@@ -63,7 +75,7 @@ func (a app) setup(requested string) error {
 	}
 	if id == "" {
 		id = bootstrapTag + "-" + backend
-		if err := a.installEngine(id, bootstrapRelease.packages(backend)); err != nil {
+		if err := a.installEngine(id, assets); err != nil {
 			return err
 		}
 	} else {
