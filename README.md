@@ -32,8 +32,10 @@
 在解压目录打开 PowerShell，运行：
 
 ```powershell
-.\llamactl.exe
+.\llamactl.exe --lang zh   # 中文交互界面（省略 --lang 默认为英文）
 ```
+
+> 也可设置环境变量 `$env:LLAMACTL_LANG = 'zh'` 让每次启动默认使用中文。
 
 主菜单顶部会显示当前引擎、Router 状态和模型数量，按功能分为 **启停 / Models / Engine / Connection & API key / Settings & updates**，首次使用按顺序操作即可：
 
@@ -95,7 +97,7 @@
 | **工具与设置** | `self-update` / `version` | 更新 llamactl 本身，或查看 CLI 与引擎版本 |
 | | `register` / `unregister` | 添加或移除当前用户 PATH |
 
-> 全局参数：`--data ABSOLUTE_PATH` 放在命令前可指定独立数据目录（也支持环境变量 `LLAMACTL_DATA`，命令行优先）。`NO_COLOR=1` 可关闭终端颜色。
+> 全局参数：`--data ABSOLUTE_PATH` 指定独立数据目录（或环境变量 `LLAMACTL_DATA`）；`--lang zh` 切换中文交互界面与帮助（或环境变量 `LLAMACTL_LANG=zh`）；`NO_COLOR=1` 关闭终端颜色。
 
 ---
 

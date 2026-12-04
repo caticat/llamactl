@@ -106,4 +106,18 @@ func TestGroupedMenuAndAliasPrompt(t *testing.T) {
 	if err != nil || len(recArgs) != 0 || out.Len() != 0 {
 		t.Fatalf("recommend should not show upfront prompt: %v %v %q", recArgs, err, out.String())
 	}
+
+	if err := setLang("zh"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = setLang("en") })
+	out.Reset()
+	m = testMenu("1\n", &out)
+	zhCmd, err := m.command(a)
+	if err != nil || len(zhCmd) != 1 || zhCmd[0] != "setup" {
+		t.Fatalf("zh command = %v, err = %v", zhCmd, err)
+	}
+	if !strings.Contains(out.String(), "初始化引擎 (setup)") || !strings.Contains(out.String(), "引擎:") {
+		t.Fatalf("expected Chinese menu labels:\n%s", out.String())
+	}
 }

@@ -168,9 +168,9 @@ func (a app) printConnectionInfo(port int) {
 	}
 	if aliases, err := a.modelAliases(); err == nil {
 		if len(aliases) == 0 {
-			fmt.Printf("%s %s\n", styled(os.Stdout, dim, "Models:  "), styled(os.Stdout, dim, "(none yet; run llamactl install)"))
+			fmt.Printf("%s %s\n", styled(os.Stdout, dim, tr("Models:  ", "已装模型:")), styled(os.Stdout, dim, tr("(none yet; run llamactl install)", "（暂无，请先运行 recommend 或 install）")))
 		} else {
-			fmt.Printf("%s %s\n", styled(os.Stdout, dim, "Models:  "), styled(os.Stdout, green, strings.Join(aliases, ", ")))
+			fmt.Printf("%s %s\n", styled(os.Stdout, dim, tr("Models:  ", "已装模型:")), styled(os.Stdout, green, strings.Join(aliases, ", ")))
 		}
 	}
 }
@@ -245,25 +245,24 @@ func (a app) status() error {
 		return err
 	}
 	if h == 0 {
-		fmt.Println(styled(os.Stdout, yellow, "Stopped"))
+		fmt.Println(styled(os.Stdout, yellow, tr("Stopped", "已停止")))
 		backend := selectedBackend(settings.Engine)
 		bColor := green
 		if backend == "none" {
 			bColor = yellow
 		}
-		fmt.Printf("%s %s\n", styled(os.Stdout, dim, "Selected backend:"), styled(os.Stdout, bColor, backend))
+		fmt.Printf("%s %s\n", styled(os.Stdout, dim, tr("Selected backend:", "当前已选后端:")), styled(os.Stdout, bColor, backend))
 		return nil
-	}
-	fmt.Printf("%s %s\n", styled(os.Stdout, dim, "Running backend: "), styled(os.Stdout, green, selectedBackend(state.Engine)))
-	fmt.Printf("%s %s\n", styled(os.Stdout, dim, "Selected backend:"), styled(os.Stdout, bold, selectedBackend(settings.Engine)))
-	if state.Engine != settings.Engine && settings.Engine != "" {
-		fmt.Println(styled(os.Stdout, yellow, "Run restart to use the selected engine."))
 	}
 	if !a.ready(state.Port) {
 		return fmt.Errorf("Router PID %d is running but not ready; see logs", state.PID)
 	}
-	success(fmt.Sprintf("Ready %s/v1 (%s)", endpoint(state.Port), state.Engine))
-	fmt.Println(styled(os.Stdout, dim, "Routing: automatic | one loaded model at a time"))
+	success(fmt.Sprintf(tr("Ready (%s)", "运行中 (%s)"), state.Engine))
+	if state.Engine != settings.Engine && settings.Engine != "" {
+		fmt.Printf("%s %s\n", styled(os.Stdout, dim, tr("Selected engine:", "已切换目标引擎:")), styled(os.Stdout, bold, settings.Engine))
+		fmt.Println(styled(os.Stdout, yellow, tr("Run restart to use the selected engine.", "请运行 restart 以启用新选择的引擎。")))
+	}
+	fmt.Println(styled(os.Stdout, dim, tr("Routing: automatic | one loaded model at a time", "路由模式：自动按模型别名切换（同时加载 1 个模型）")))
 	a.printConnectionInfo(state.Port)
 	return nil
 }
@@ -359,7 +358,7 @@ func (a app) start(exe string, port int, yes bool, m *menu) error {
 		case <-time.After(200 * time.Millisecond):
 			if a.ready(s.Port) {
 				started = true
-				success(fmt.Sprintf("Ready %s/v1", endpoint(s.Port)))
+				success(fmt.Sprintf(tr("Ready (%s)", "启动成功 (%s)"), s.Engine))
 				a.printConnectionInfo(s.Port)
 				return nil
 			}

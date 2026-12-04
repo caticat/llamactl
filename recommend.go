@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -34,11 +35,11 @@ type modelCandidate struct {
 func (m modelCandidate) category() (label, color string) {
 	switch strings.ToLower(m.Tag) {
 	case "reasoning":
-		return "Reasoning", magenta
+		return tr("Reasoning", "推理"), magenta
 	case "coding":
-		return "Coding", yellow
+		return tr("Coding", "代码"), yellow
 	default:
-		return "General", green
+		return tr("General", "通用"), green
 	}
 }
 
@@ -166,12 +167,12 @@ func estimates(models []modelCandidate, free, reserve uint64) []estimatedFit {
 	return matches
 }
 
-func showEstimates(label string, sample memorySample, models []modelCandidate, reserve uint64, showCmd bool) []estimatedFit {
-	heading(fmt.Sprintf("%s | %.1f GiB free (%s)", label, float64(sample.freeMiB)/1024, sample.source))
+func showEstimates(label string, sample memorySample, models []modelCandidate, reserve uint64, interactive bool, picks *[]modelCandidate, seen map[string]bool) {
+	heading(fmt.Sprintf(tr("%s | %.1f GiB free (%s)", "%s | 可用 %.1f GiB (%s)"), label, float64(sample.freeMiB)/1024, sample.source))
 	matches := estimates(models, sample.freeMiB, reserve)
 	if len(matches) == 0 {
-		fmt.Println(styled(os.Stdout, dim, "  No catalog model fits the current estimate."))
-		return matches
+		fmt.Println(styled(os.Stdout, dim, tr("  No catalog model fits the current estimate.", "  当前目录中没有适合此内存预算的模型。")))
+		return
 	}
 	memUnit := "VRAM"
 	if label == "CPU / RAM" {
@@ -183,23 +184,45 @@ func showEstimates(label string, sample memorySample, models []modelCandidate, r
 			maxName = len(match.model.File)
 		}
 	}
+	badgeWidth := 11
+	if isZH() {
+		badgeWidth = 6
+	}
 	for _, match := range matches {
 		cat, catColor := match.model.category()
-		badge := styled(os.Stdout, catColor, fmt.Sprintf("%-11s", "["+cat+"]"))
+		badgeText := "[" + cat + "]"
+		pad := max(0, badgeWidth-len([]rune(badgeText)))
+		badge := styled(os.Stdout, catColor, badgeText) + strings.Repeat(" ", pad)
 		name := styled(os.Stdout, bold, match.model.File) + strings.Repeat(" ", maxName-len(match.model.File))
-		dl := styled(os.Stdout, dim, fmt.Sprintf("%4.1f GiB dl", float64(match.model.Bytes)/(1<<30)))
+		dl := styled(os.Stdout, dim, fmt.Sprintf(tr("%4.1f GiB dl", "下载 %4.1f GiB"), float64(match.model.Bytes)/(1<<30)))
 		estText := fmt.Sprintf("~%.1f GiB %s", float64(match.needMiB)/1024, memUnit)
 		estColor := green
 		if sample.freeMiB > 0 && match.needMiB*100 >= sample.freeMiB*85 {
 			estColor = yellow
-			estText += " (tight)"
+			estText += tr(" (tight)", " (偏紧)")
 		}
-		fmt.Printf("  %s %s  %s  %s\n", badge, name, dl, styled(os.Stdout, estColor, estText))
-		if showCmd {
+		if interactive {
+			key := strings.ToLower(match.model.Repo + "/" + match.model.File)
+			num := 0
+			if !seen[key] {
+				seen[key] = true
+				*picks = append(*picks, match.model)
+				num = len(*picks)
+			} else {
+				for i, p := range *picks {
+					if strings.EqualFold(p.Repo+"/"+p.File, key) {
+						num = i + 1
+						break
+					}
+				}
+			}
+			prefix := styled(os.Stdout, cyan, fmt.Sprintf("%2d.", num))
+			fmt.Printf(" %s %s %s  %s  %s\n", prefix, badge, name, dl, styled(os.Stdout, estColor, estText))
+		} else {
+			fmt.Printf("  %s %s  %s  %s\n", badge, name, dl, styled(os.Stdout, estColor, estText))
 			fmt.Println(styled(os.Stdout, dim, fmt.Sprintf("              llamactl install %s %s", match.model.Repo, match.model.File)))
 		}
 	}
-	return matches
 }
 
 func (a app) recommend(args []string, m *menu) ([]string, error) {
@@ -221,40 +244,37 @@ func (a app) recommend(args []string, m *menu) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	heading(fmt.Sprintf("Model recommendations | catalog %d | selected backend: %s", catalog.Revision, selectedBackend(s.Engine)))
-	fmt.Println(styled(os.Stdout, dim, "Estimates use GGUF size + 25% plus headroom. Context, workload and drivers affect actual fit."))
+	heading(fmt.Sprintf(tr("Model recommendations | catalog %d | selected backend: %s", "模型推荐 | 目录 v%d | 当前后端: %s"), catalog.Revision, selectedBackend(s.Engine)))
+	fmt.Println(styled(os.Stdout, dim, tr(
+		"Estimates use GGUF size + 25% plus headroom. Context, workload and drivers affect actual fit.",
+		"估算方式：模型体积 × 1.25 + 预留空间；实际占用会随上下文长度和驱动浮动。",
+	)))
 	fmt.Println()
 	var picks []modelCandidate
 	seen := map[string]bool{}
-	collect := func(matches []estimatedFit) {
-		for _, match := range matches {
-			key := strings.ToLower(match.model.Repo + "/" + match.model.File)
-			if !seen[key] {
-				seen[key] = true
-				picks = append(picks, match.model)
-			}
-		}
-	}
 	backend := selectedBackend(s.Engine)
 	gpuShown := false
 	if !*cpu {
-		gpu := memorySample{"GPU", "manual budget", *vram}
+		gpu := memorySample{"GPU", tr("manual budget", "手动指定"), *vram}
 		if *vram == 0 {
 			var driver string
 			gpu, driver = a.gpuMemory()
 			if driver != "" {
-				fmt.Printf("NVIDIA driver: %s\n", driver)
+				fmt.Printf(tr("NVIDIA driver: %s\n", "NVIDIA 驱动版本: %s\n"), driver)
 			}
 		}
 		if gpu.freeMiB == 0 {
 			if backend != "CPU" {
-				warning("GPU memory unavailable. Install a compatible GPU engine or supply --vram-mib for an estimate.")
+				warning(tr(
+					"GPU memory unavailable. Install a compatible GPU engine or supply --vram-mib for an estimate.",
+					"未检测到可用显存。请先配置 GPU 引擎，或使用 --vram-mib 手动指定显存。",
+				))
 			}
 		} else {
 			gpuShown = true
-			collect(showEstimates(gpu.name, gpu, catalog.Models, 1024, m == nil))
+			showEstimates(gpu.name, gpu, catalog.Models, 1024, m != nil, &picks, seen)
 			if backend == "CPU" || backend == "none" {
-				fmt.Println(styled(os.Stdout, yellow, "  GPU use requires a compatible Vulkan or CUDA engine."))
+				fmt.Println(styled(os.Stdout, yellow, tr("  GPU use requires a compatible Vulkan or CUDA engine.", "  使用 GPU 需先通过 setup 配置 CUDA 或 Vulkan 引擎。")))
 			}
 		}
 		fmt.Println()
@@ -263,46 +283,53 @@ func (a app) recommend(args []string, m *menu) ([]string, error) {
 	if showCPU {
 		ram := systemRAM()
 		if ram.source == "" {
-			warning("Windows did not report available system RAM.")
+			warning(tr("Windows did not report available system RAM.", "Windows 未返回可用系统内存信息。"))
 		} else {
-			collect(showEstimates("CPU / RAM", ram, catalog.Models, 2048, m == nil))
+			showEstimates("CPU / RAM", ram, catalog.Models, 2048, m != nil, &picks, seen)
 		}
 		fmt.Println()
 	}
 	if m != nil {
-		options := make([]string, 0, len(picks)+1)
-		for _, c := range picks {
-			cat, _ := c.category()
-			options = append(options, fmt.Sprintf("[%s] %s (%.1f GiB)", cat, c.File, float64(c.Bytes)/(1<<30)))
-		}
-		refreshIndex := -1
 		if !*refresh {
-			refreshIndex = len(options)
-			options = append(options, "Refresh model catalog from GitHub")
+			fmt.Fprintln(m.out, styled(os.Stderr, dim, tr("  r. Refresh model catalog from GitHub", "  r. 从 GitHub 刷新推荐目录")))
 		}
-		if len(options) > 0 {
-			index, err := m.choose("Next action (Enter returns to menu)", options, -1)
+		fmt.Fprintln(m.out, styled(os.Stderr, dim, tr("  0. Cancel", "  0. 返回主菜单")))
+		for {
+			prompt := tr("Choose (Enter returns): ", "请选择（直接回车返回）: ")
+			if len(picks) > 0 {
+				prompt = fmt.Sprintf(tr("Install [1-%d] (Enter returns): ", "输入编号直接安装 [1-%d]（直接回车返回）: "), len(picks))
+			}
+			value, err := m.input(prompt)
 			if err != nil {
 				if errors.Is(err, errCancelled) {
 					return nil, nil
 				}
 				return nil, err
 			}
-			if index == refreshIndex {
-				return a.recommend(append(append([]string{}, args...), "--refresh"), m)
-			}
-			chosen := picks[index]
-			installArgs, err := m.modelAlias([]string{chosen.Repo, chosen.File})
-			if err != nil {
-				if errors.Is(err, errCancelled) {
-					return nil, nil
+			switch strings.ToLower(value) {
+			case "", "0", "q":
+				return nil, nil
+			case "r":
+				if !*refresh {
+					return a.recommend(append(append([]string{}, args...), "--refresh"), m)
 				}
-				return nil, err
+			default:
+				index, err := strconv.Atoi(value)
+				if err == nil && index >= 1 && index <= len(picks) {
+					chosen := picks[index-1]
+					installArgs, err := m.modelAlias([]string{chosen.Repo, chosen.File})
+					if err != nil {
+						if errors.Is(err, errCancelled) {
+							return nil, nil
+						}
+						return nil, err
+					}
+					return installArgs, nil
+				}
 			}
-			return installArgs, nil
+			fmt.Fprintln(m.out, tr("Choose one of the listed options.", "请输入列表中的有效编号。"))
 		}
-		return nil, nil
 	}
-	fmt.Println("Review the model's license before use. Installing a model is a separate command.")
+	fmt.Println(styled(os.Stdout, dim, tr("Review the model's license before use. Installing a model is a separate command.", "使用前请确认模型许可证；运行上面的 install 命令即可安装。")))
 	return nil, nil
 }

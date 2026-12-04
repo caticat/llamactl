@@ -71,12 +71,12 @@ func (m *menu) choose(title string, options []string, defaultIndex int) (int, er
 			fmt.Fprintf(m.out, " %s %s\n", num, formatMenuOption(options[i]))
 		}
 		if len(options) > pageSize {
-			fmt.Fprintln(m.out, styled(os.Stderr, dim, "  n. Next page   p. Previous page"))
+			fmt.Fprintln(m.out, styled(os.Stderr, dim, tr("  n. Next page   p. Previous page", "  n. 下一页   p. 上一页")))
 		}
-		fmt.Fprintln(m.out, styled(os.Stderr, dim, "  0. Cancel"))
-		label := "Choose: "
+		fmt.Fprintln(m.out, styled(os.Stderr, dim, tr("  0. Cancel", "  0. 取消 / 返回")))
+		label := tr("Choose: ", "请选择: ")
 		if defaultIndex >= 0 {
-			label = fmt.Sprintf("Choose [%s]: ", styled(os.Stderr, cyan, strconv.Itoa(defaultIndex+1)))
+			label = fmt.Sprintf(tr("Choose [%s]: ", "请选择 [%s]: "), styled(os.Stderr, cyan, strconv.Itoa(defaultIndex+1)))
 		}
 		value, err := m.input(label)
 		if err != nil {
@@ -106,21 +106,21 @@ func (m *menu) choose(title string, options []string, defaultIndex int) (int, er
 				return index - 1, nil
 			}
 		}
-		fmt.Fprintln(m.out, "Choose one of the listed options.")
+		fmt.Fprintln(m.out, tr("Choose one of the listed options.", "请输入列表中的有效编号。"))
 	}
 }
 
 func (a app) menuSummary() string {
-	engine := "none"
+	engine := tr("none", "未配置")
 	engineColor := yellow
 	if s, err := a.settings(); err == nil && s.Engine != "" {
 		engine = selectedBackend(s.Engine)
 		engineColor = green
 	}
-	router := "Stopped"
+	router := tr("Stopped", "已停止")
 	routerColor := dim
 	if running, state, err := a.isRunning(); err == nil && running {
-		router = fmt.Sprintf("Running (%s/v1)", endpoint(state.Port))
+		router = fmt.Sprintf(tr("Running (%s/v1)", "运行中 (%s/v1)"), endpoint(state.Port))
 		routerColor = green
 	}
 	models := 0
@@ -128,11 +128,14 @@ func (a app) menuSummary() string {
 		models = len(aliases)
 	}
 	sep := styled(os.Stderr, dim, " | ")
-	return fmt.Sprintf("Engine: %s%sRouter: %s%sModels: %s",
+	return fmt.Sprintf("%s %s%s%s %s%s%s %s",
+		tr("Engine:", "引擎:"),
 		styled(os.Stderr, engineColor, engine),
 		sep,
+		tr("Router:", "服务:"),
 		styled(os.Stderr, routerColor, router),
 		sep,
+		tr("Models:", "模型:"),
 		styled(os.Stderr, bold, strconv.Itoa(models)),
 	)
 }
@@ -151,6 +154,13 @@ func (m *menu) command(a app) ([]string, error) {
 		fmt.Fprintln(m.out, a.menuSummary())
 		var actions [][]string
 		var labels []string
+		modelsLabel := fmt.Sprintf(tr("Models (%d) ...", "模型管理 (%d) ..."), models)
+		engineLabel := fmt.Sprintf(tr("Engine (%s) ...", "引擎管理 (%s) ..."), engine)
+		if engine == "none" {
+			engineLabel = tr("Engine (not set up) ...", "引擎管理 (未配置) ...")
+		}
+		connectLabel := tr("Connection & API key ...", "连接信息与 API 密钥 ...")
+		settingsLabel := tr("Settings & updates ...", "工具设置与更新 ...")
 		switch {
 		case running:
 			actions = [][]string{
@@ -162,12 +172,12 @@ func (m *menu) command(a app) ([]string, error) {
 				{"_settings"},
 			}
 			labels = []string{
-				"Stop Router (stop)",
-				"Restart Router (restart)",
-				fmt.Sprintf("Models (%d) ...", models),
-				fmt.Sprintf("Engine (%s) ...", engine),
-				"Connection & API key ...",
-				"Settings & updates ...",
+				tr("Stop Router (stop)", "停止服务 (stop)"),
+				tr("Restart Router (restart)", "重启服务 (restart)"),
+				modelsLabel,
+				engineLabel,
+				connectLabel,
+				settingsLabel,
 			}
 		case engine == "none":
 			actions = [][]string{
@@ -178,11 +188,11 @@ func (m *menu) command(a app) ([]string, error) {
 				{"_settings"},
 			}
 			labels = []string{
-				"Set up engine (setup)",
-				fmt.Sprintf("Models (%d) ...", models),
-				"Engine (not set up) ...",
-				"Connection & API key ...",
-				"Settings & updates ...",
+				tr("Set up engine (setup)", "初始化引擎 (setup)"),
+				modelsLabel,
+				engineLabel,
+				connectLabel,
+				settingsLabel,
 			}
 		default:
 			actions = [][]string{
@@ -193,11 +203,11 @@ func (m *menu) command(a app) ([]string, error) {
 				{"_settings"},
 			}
 			labels = []string{
-				"Start Router (start)",
-				fmt.Sprintf("Models (%d) ...", models),
-				fmt.Sprintf("Engine (%s) ...", engine),
-				"Connection & API key ...",
-				"Settings & updates ...",
+				tr("Start Router (start)", "启动服务 (start)"),
+				modelsLabel,
+				engineLabel,
+				connectLabel,
+				settingsLabel,
 			}
 		}
 		index, err := m.choose("llamactl "+version, labels, -1)
@@ -236,14 +246,14 @@ func (m *menu) modelsSubmenu() ([]string, error) {
 		{"search"},
 	}
 	labels := []string{
-		"Recommend & install a model (recommend)",
-		"Install a model from Hugging Face (install)",
-		"List installed models (list)",
-		"Import a local GGUF file (import)",
-		"Remove a model (uninstall)",
-		"Search Hugging Face (search)",
+		tr("Recommend & install a model (recommend)", "按显存/内存推荐并安装模型 (recommend)"),
+		tr("Install a model from Hugging Face (install)", "从 Hugging Face 搜索或安装模型 (install)"),
+		tr("List installed models (list)", "查看已安装的模型 (list)"),
+		tr("Import a local GGUF file (import)", "导入本地 GGUF 模型文件 (import)"),
+		tr("Remove a model (uninstall)", "删除本地模型 (uninstall)"),
+		tr("Search Hugging Face (search)", "搜索 Hugging Face 仓库 (search)"),
 	}
-	index, err := m.choose("Models", labels, -1)
+	index, err := m.choose(tr("Models", "模型管理"), labels, -1)
 	if err != nil {
 		return nil, err
 	}
@@ -258,12 +268,12 @@ func (m *menu) engineSubmenu() ([]string, error) {
 		{"unsetup"},
 	}
 	labels := []string{
-		"Prepare or switch backend: CPU / Vulkan / CUDA (setup)",
-		"Update to latest llama.cpp for current backend (update)",
-		"Roll back to previous llama.cpp engine (rollback)",
-		"Remove engines and keep models/settings (unsetup)",
+		tr("Prepare or switch backend: CPU / Vulkan / CUDA (setup)", "准备或切换后端：CPU / Vulkan / CUDA (setup)"),
+		tr("Update to latest llama.cpp for current backend (update)", "升级当前后端到最新版 llama.cpp (update)"),
+		tr("Roll back to previous llama.cpp engine (rollback)", "回滚到上一版 llama.cpp 引擎 (rollback)"),
+		tr("Remove engines and keep models/settings (unsetup)", "卸载引擎并保留模型和配置 (unsetup)"),
 	}
-	index, err := m.choose("Engine (llama.cpp)", labels, -1)
+	index, err := m.choose(tr("Engine (llama.cpp)", "引擎管理 (llama.cpp)"), labels, -1)
 	if err != nil {
 		return nil, err
 	}
@@ -278,18 +288,18 @@ func (m *menu) connectSubmenu() ([]string, error) {
 		{"key", "rotate"},
 	}
 	labels := []string{
-		"Show Router status & connection info (status)",
-		"Print the current API key (key show)",
-		"Show API key file location (key path)",
-		"Rotate API key (key rotate)",
+		tr("Show Router status & connection info (status)", "查看运行状态与连接信息 (status)"),
+		tr("Print the current API key (key show)", "查看当前 API 密钥 (key show)"),
+		tr("Show API key file location (key path)", "查看密钥文件路径 (key path)"),
+		tr("Rotate API key (key rotate)", "更换 API 密钥 (key rotate)"),
 	}
-	index, err := m.choose("Connection & API key", labels, -1)
+	index, err := m.choose(tr("Connection & API key", "连接信息与 API 密钥"), labels, -1)
 	if err != nil {
 		return nil, err
 	}
 	picked := actions[index]
 	if len(picked) == 2 && picked[1] == "rotate" {
-		if _, err := m.choose("Replace the current API key?", []string{"Rotate key"}, -1); err != nil {
+		if _, err := m.choose(tr("Replace the current API key?", "确认更换当前 API 密钥？（旧密钥将失效）"), []string{tr("Rotate key", "确认更换")}, -1); err != nil {
 			return nil, err
 		}
 	}
@@ -305,13 +315,13 @@ func (m *menu) settingsSubmenu() ([]string, error) {
 		{"help"},
 	}
 	labels := []string{
-		"Update llamactl itself (self-update)",
-		"Show CLI and engine versions (version)",
-		"Add llamactl to user PATH (register)",
-		"Remove llamactl from user PATH (unregister)",
-		"Show command help (help)",
+		tr("Update llamactl itself (self-update)", "更新 llamactl 本身 (self-update)"),
+		tr("Show CLI and engine versions (version)", "查看 CLI 与引擎版本 (version)"),
+		tr("Add llamactl to user PATH (register)", "将 llamactl 加入用户 PATH (register)"),
+		tr("Remove llamactl from user PATH (unregister)", "从用户 PATH 移除 llamactl (unregister)"),
+		tr("Show command help (help)", "查看命令行帮助 (help)"),
 	}
-	index, err := m.choose("Settings & updates", labels, -1)
+	index, err := m.choose(tr("Settings & updates", "工具设置与更新"), labels, -1)
 	if err != nil {
 		return nil, err
 	}
@@ -324,7 +334,11 @@ func (m *menu) backend(a app, title string) (string, error) {
 		return "", err
 	}
 	backends := []string{"cpu", "vulkan", "cuda"}
-	labels := []string{"CPU (no GPU required)", "Vulkan (compatible GPU driver required)", "CUDA (NVIDIA, includes runtime DLLs)"}
+	labels := []string{
+		tr("CPU (no GPU required)", "CPU（无需独立显卡）"),
+		tr("Vulkan (compatible GPU driver required)", "Vulkan（适用于 AMD / Intel / 通用显卡）"),
+		tr("CUDA (NVIDIA, includes runtime DLLs)", "CUDA（NVIDIA 显卡，自动下载配套 DLL）"),
+	}
 	defaultIndex := 0
 	switch selectedBackend(s.Engine) {
 	case "Vulkan":
@@ -336,12 +350,12 @@ func (m *menu) backend(a app, title string) (string, error) {
 		_, driver := a.gpuMemory()
 		if driver != "" {
 			defaultIndex = 2
-			labels[2] += "  [recommended: NVIDIA detected]"
+			labels[2] += tr("  [recommended: NVIDIA detected]", "  [推荐：已检测到 NVIDIA 显卡]")
 		} else {
-			labels[0] += "  [default: CPU]"
+			labels[0] += tr("  [default: CPU]", "  [默认：CPU]")
 		}
 	} else {
-		labels[defaultIndex] += "  [current]"
+		labels[defaultIndex] += tr("  [current]", "  [当前]")
 	}
 	index, err := m.choose(title, labels, defaultIndex)
 	if err != nil {
@@ -352,7 +366,7 @@ func (m *menu) backend(a app, title string) (string, error) {
 
 func (m *menu) installArgs(args []string) ([]string, error) {
 	if len(args) == 0 {
-		query, err := m.required("Model name or Hugging Face owner/repo (Enter cancels): ")
+		query, err := m.required(tr("Model name or Hugging Face owner/repo (Enter cancels): ", "输入模型关键词或 Hugging Face 仓库 owner/repo（直接回车取消）: "))
 		if err != nil {
 			return nil, err
 		}
@@ -366,7 +380,7 @@ func (m *menu) installArgs(args []string) ([]string, error) {
 			if len(repos) == 0 {
 				return nil, errors.New("no matching GGUF repositories")
 			}
-			index, err := m.choose("Select a repository", repos, -1)
+			index, err := m.choose(tr("Select a repository", "选择一个仓库"), repos, -1)
 			if err != nil {
 				return nil, err
 			}
@@ -393,7 +407,7 @@ func (m *menu) installArgs(args []string) ([]string, error) {
 		return nil, errors.New("no supported single-file GGUF found in this repository")
 	}
 	sort.Strings(files)
-	index, err := m.choose("Select a GGUF file in "+repo, files, -1)
+	index, err := m.choose(tr("Select a GGUF file in ", "选择 GGUF 文件：")+repo, files, -1)
 	if err != nil {
 		return nil, err
 	}
@@ -401,10 +415,10 @@ func (m *menu) installArgs(args []string) ([]string, error) {
 }
 
 func (m *menu) modelAlias(args []string) ([]string, error) {
-	label := "Model alias [Enter uses the filename]: "
+	label := tr("Model alias [Enter uses the filename]: ", "模型别名 [直接回车使用默认文件名]: ")
 	if len(args) > 0 {
 		if suggested := defaultAlias(args[len(args)-1]); validAlias(suggested) {
-			label = fmt.Sprintf("Model alias [Enter uses %s]: ", suggested)
+			label = fmt.Sprintf(tr("Model alias [Enter uses %s]: ", "模型别名 [直接回车使用 %s]: "), suggested)
 		}
 	}
 	alias, err := m.input(label)
@@ -430,13 +444,13 @@ func (m *menu) uninstallArgs(a app, running bool) ([]string, error) {
 		return nil, errors.New("no registered models")
 	}
 	sort.Strings(models)
-	index, err := m.choose("Select the model to remove", models, -1)
+	index, err := m.choose(tr("Select the model to remove", "选择要删除的模型"), models, -1)
 	if err != nil {
 		return nil, err
 	}
 	alias := models[index]
 	if !running {
-		_, err = m.choose("Remove the local model "+alias+"?", []string{"Remove model"}, -1)
+		_, err = m.choose(tr("Remove the local model "+alias+"?", "确认删除本地模型 "+alias+"？"), []string{tr("Remove model", "确认删除")}, -1)
 		if err != nil {
 			return nil, err
 		}
@@ -446,12 +460,16 @@ func (m *menu) uninstallArgs(a app, running bool) ([]string, error) {
 
 func (m *menu) keyArgs() ([]string, error) {
 	actions := []string{"show", "path", "rotate"}
-	index, err := m.choose("API key", []string{"Print the current API key (for client setup)", "Show key file location", "Rotate key (generate a new key; old key stops working)"}, 0)
+	index, err := m.choose(tr("API key", "API 密钥"), []string{
+		tr("Print the current API key (for client setup)", "查看当前 API 密钥（客户端配置用）"),
+		tr("Show key file location", "查看密钥文件路径"),
+		tr("Rotate key (generate a new key; old key stops working)", "更换密钥（生成新密钥，旧密钥立即失效）"),
+	}, 0)
 	if err != nil {
 		return nil, err
 	}
 	if actions[index] == "rotate" {
-		if _, err := m.choose("Replace the current API key?", []string{"Rotate key"}, -1); err != nil {
+		if _, err := m.choose(tr("Replace the current API key?", "确认更换当前 API 密钥？"), []string{tr("Rotate key", "确认更换")}, -1); err != nil {
 			return nil, err
 		}
 	}
@@ -466,7 +484,7 @@ func (m *menu) complete(command string, args []string) ([]string, error) {
 		}
 	case "import":
 		if len(args) == 0 {
-			file, err := m.required("Local GGUF path (Enter cancels): ")
+			file, err := m.required(tr("Local GGUF path (Enter cancels): ", "本地 GGUF 文件路径（直接回车取消）: "))
 			if err != nil {
 				return nil, err
 			}
@@ -474,7 +492,7 @@ func (m *menu) complete(command string, args []string) ([]string, error) {
 		}
 	case "search":
 		if len(args) == 0 {
-			query, err := m.required("Model name (Enter cancels): ")
+			query, err := m.required(tr("Model name (Enter cancels): ", "输入搜索关键词（直接回车取消）: "))
 			if err != nil {
 				return nil, err
 			}

@@ -15,9 +15,9 @@ import (
 	"strings"
 )
 
-var version = "0.4.16"
+var version = "0.4.17"
 
-const help = `llamactl [--data ABSOLUTE_PATH] COMMAND
+const help = `llamactl [--data ABSOLUTE_PATH] [--lang en|zh] COMMAND
 
 Run without a command to open the interactive menu.
 Use --help to show this reference.
@@ -50,12 +50,50 @@ Settings & updates
 
 `
 
+const helpZH = `llamactl [--data 绝对路径] [--lang en|zh] 命令
+
+直接运行（不带命令）可进入交互菜单；加 --lang zh 使用中文界面。
+使用 --help 查看本命令参考。
+
+启停与连接
+  start [--port PORT] [--yes]                    启动 Router 服务
+  stop                                           停止 Router 服务
+  restart [--port PORT] [--yes]                  重启 Router 服务
+  status                                         查看运行状态与客户端连接信息
+  key [show|path|rotate]                         查看 API 密钥、密钥路径或更换密钥
+
+模型管理
+  recommend [--refresh] [--cpu | --vram-mib N]   按本机显存/内存推荐并安装模型
+  install OWNER/REPO FILE [ALIAS]                从 Hugging Face 下载并注册 GGUF 模型
+  list                                           查看已安装的本地模型
+  import FILE [ALIAS]                            导入本地 GGUF 模型文件
+  uninstall ALIAS                                删除本地模型
+  search [--limit N] [--urls] QUERY              搜索 Hugging Face GGUF 仓库
+
+引擎管理 (llama.cpp)
+  setup [--backend cpu|vulkan|cuda]              准备或切换 llama.cpp 后端
+  update [--tag TAG]                             升级当前后端到最新版 llama.cpp
+  rollback                                       回滚到上一版 llama.cpp 引擎
+  unsetup [--yes]                                卸载引擎并保留模型和配置
+
+工具设置与更新
+  self-update                                    从 GitHub Releases 更新 llamactl
+  version                                        查看 CLI 与引擎版本
+  register | unregister                          添加或移除当前用户 PATH
+
+`
+
 func printHelp() {
-	for _, line := range strings.Split(strings.TrimSuffix(help, "\n"), "\n") {
+	text := help
+	if isZH() {
+		text = helpZH
+	}
+	for _, line := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
 		switch {
 		case strings.HasPrefix(line, "llamactl "):
 			fmt.Println(styled(os.Stdout, bold, line))
-		case line == "Run & connect" || line == "Models" || line == "Engine (llama.cpp)" || line == "Settings & updates":
+		case line == "Run & connect" || line == "Models" || line == "Engine (llama.cpp)" || line == "Settings & updates" ||
+			line == "启停与连接" || line == "模型管理" || line == "引擎管理 (llama.cpp)" || line == "工具设置与更新":
 			fmt.Println(styled(os.Stdout, cyan, line))
 		case strings.HasPrefix(line, "  "):
 			if idx := strings.Index(line, "   "); idx > 2 {
@@ -94,10 +132,14 @@ func run(args []string) error {
 	globals := flag.NewFlagSet("llamactl", flag.ContinueOnError)
 	globals.Usage = printHelp
 	data := globals.String("data", os.Getenv("LLAMACTL_DATA"), "persistent data path")
+	lang := globals.String("lang", os.Getenv("LLAMACTL_LANG"), "UI language: en or zh")
 	if err := globals.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
 		}
+		return err
+	}
+	if err := setLang(*lang); err != nil {
 		return err
 	}
 	args = globals.Args()
@@ -158,7 +200,11 @@ func (a app) dispatch(exe string, m *menu, args []string) error {
 	}
 	switch command {
 	case "search":
-		return search(operands)
+		repo, err := search(operands, m)
+		if err != nil || repo == "" {
+			return err
+		}
+		return a.dispatch(exe, m, []string{"install", repo})
 	case "recommend":
 		installArgs, err := a.recommend(operands, m)
 		if err != nil || len(installArgs) == 0 {
@@ -224,7 +270,11 @@ func (a app) dispatch(exe string, m *menu, args []string) error {
 		}
 		if running, _, err := a.isRunning(); err == nil && running {
 			if m != nil {
-				choice, err := m.choose("Router is running. Restart now to load the new model?", []string{"Restart Router now", "Keep running (restart later)"}, 0)
+				choice, err := m.choose(
+					tr("Router is running. Restart now to load the new model?", "服务正在运行，是否立即重启以加载新模型？"),
+					[]string{tr("Restart Router now", "立即重启服务"), tr("Keep running (restart later)", "暂不重启（稍后手动重启）")},
+					0,
+				)
 				if err == nil && choice == 0 {
 					if err := a.stop(); err != nil {
 						return err
@@ -232,10 +282,10 @@ func (a app) dispatch(exe string, m *menu, args []string) error {
 					return a.start(exe, 0, false, m)
 				}
 			} else {
-				fmt.Println("Router is running. Run llamactl restart to load the new model.")
+				fmt.Println(tr("Router is running. Run llamactl restart to load the new model.", "服务正在运行，请执行 llamactl restart 加载新模型。"))
 			}
 		} else if s, err := a.settings(); err == nil && s.Engine == "" {
-			fmt.Println("Run llamactl setup to prepare the engine.")
+			fmt.Println(tr("Run llamactl setup to prepare the engine.", "请运行 llamactl setup 准备推理引擎。"))
 		}
 		return nil
 	case "uninstall":
@@ -254,7 +304,11 @@ func (a app) dispatch(exe string, m *menu, args []string) error {
 		}
 		restartAfter := false
 		if running {
-			choice, err := m.choose("Remove "+operands[0]+"? (Router must stop first)", []string{"Stop Router, remove model, and restart", "Stop Router and remove model (leave stopped)"}, -1)
+			choice, err := m.choose(
+				tr("Remove "+operands[0]+"? (Router must stop first)", "确认删除 "+operands[0]+"？（需先停止服务）"),
+				[]string{tr("Stop Router, remove model, and restart", "停止服务、删除模型并重新启动"), tr("Stop Router and remove model (leave stopped)", "停止服务并删除模型（保持停止）")},
+				-1,
+			)
 			if err != nil {
 				return err
 			}
@@ -277,7 +331,7 @@ func (a app) dispatch(exe string, m *menu, args []string) error {
 			return err
 		}
 		if m != nil && len(operands) == 0 {
-			*backend, err = m.backend(a, "Select an engine backend")
+			*backend, err = m.backend(a, tr("Select an engine backend", "选择推理引擎后端"))
 			if err != nil {
 				return err
 			}
@@ -290,7 +344,11 @@ func (a app) dispatch(exe string, m *menu, args []string) error {
 			return err
 		}
 		if m != nil && !*yes {
-			if _, err := m.choose("Stop the Router and remove installed engines and their download cache?", []string{"Remove engines and keep models and settings"}, -1); err != nil {
+			if _, err := m.choose(
+				tr("Stop the Router and remove installed engines and their download cache?", "确认停止服务并移除所有引擎及引擎缓存？"),
+				[]string{tr("Remove engines and keep models and settings", "确认移除引擎（保留模型和配置）")},
+				-1,
+			); err != nil {
 				return err
 			}
 			*yes = true

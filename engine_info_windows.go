@@ -228,35 +228,38 @@ func errorHint(err error) string {
 	msg := err.Error()
 	switch {
 	case strings.Contains(msg, "GitHub API rate limit"):
-		return `Run "gh auth login" once (auto-detected), or set $env:GH_TOKEN="your_token" and retry. For initial setup without API limits, use "llamactl setup".`
+		return tr(
+			`Run "gh auth login" once (auto-detected), or set $env:GH_TOKEN="your_token" and retry. For initial setup without API limits, use "llamactl setup".`,
+			`执行一次 "gh auth login"（程序会自动读取凭据），或设置 $env:GH_TOKEN="你的Token" 后重试。首次安装引擎请直接用 "llamactl setup"（不限流）。`,
+		)
 	case strings.Contains(msg, "stop this Router first"):
-		return `Run "llamactl stop" first, then retry this command.`
+		return tr(`Run "llamactl stop" first, then retry this command.`, `请先执行 "llamactl stop" 停止服务，再重试本操作。`)
 	case strings.Contains(msg, "no engine selected"):
-		return `Run "llamactl setup" to prepare an engine (CPU, Vulkan, or CUDA).`
+		return tr(`Run "llamactl setup" to prepare an engine (CPU, Vulkan, or CUDA).`, `请先运行 "llamactl setup" 准备推理引擎（CPU / Vulkan / CUDA）。`)
 	case strings.Contains(msg, "Microsoft Visual C++ x64 runtime is missing"):
-		return `Install the x64 redistributable (not x86), restart Windows if prompted, then retry "llamactl setup".`
+		return tr(`Install the x64 redistributable (not x86), restart Windows if prompted, then retry "llamactl setup".`, `请安装 x64 版本运行库（不要装成 x86），如提示重启请先重启电脑，再重试 "llamactl setup"。`)
 	case strings.Contains(msg, "found no compatible GPU device"):
-		return `Update your GPU driver, or run "llamactl setup --backend cpu" to use CPU.`
+		return tr(`Update your GPU driver, or run "llamactl setup --backend cpu" to use CPU.`, `请更新显卡驱动，或运行 "llamactl setup --backend cpu" 改用 CPU。`)
 	case strings.Contains(msg, "no CUDA") && strings.Contains(msg, "compatible with driver"):
-		return `Update your NVIDIA driver, or switch backend with "llamactl setup --backend vulkan" (or cpu).`
+		return tr(`Update your NVIDIA driver, or switch backend with "llamactl setup --backend vulkan" (or cpu).`, `请更新 NVIDIA 显卡驱动，或运行 "llamactl setup --backend vulkan"（或 cpu）切换后端。`)
 	case strings.Contains(msg, "unavailable:") && strings.HasPrefix(msg, "port "):
-		return `Another program is using this port. Try "llamactl start --port 8081".`
+		return tr(`Another program is using this port. Try "llamactl start --port 8081".`, `端口已被其他程序占用，请换一个端口启动，例如 "llamactl start --port 8081"。`)
 	case strings.Contains(msg, "cannot lock data directory"):
-		return `Close any other running llamactl command using the same data directory and retry.`
+		return tr(`Close any other running llamactl command using the same data directory and retry.`, `请等待或关闭正在使用同一数据目录的另一个 llamactl 终端后重试。`)
 	case strings.Contains(msg, "Router exited") || strings.Contains(msg, "Router startup timed out") || strings.Contains(msg, "is running but not ready"):
-		return `Check data/logs/server.log for details. If memory/VRAM is tight, try a smaller model or switch backend with "llamactl setup".`
+		return tr(`Check data/logs/server.log for details. If memory/VRAM is tight, try a smaller model or switch backend with "llamactl setup".`, `请查看 data/logs/server.log 排查原因；若显存/内存紧张，可换更小的模型或用 "llamactl setup" 切换后端。`)
 	case strings.Contains(msg, "no preceding engine"):
-		return `Rollback is available after switching or updating engines with "setup" or "update".`
+		return tr(`Rollback is available after switching or updating engines with "setup" or "update".`, `仅在执行过 "setup" 切换后端或 "update" 升级引擎后才能回滚。`)
 	case strings.Contains(msg, "no registered models"):
-		return `Run "llamactl recommend" or "llamactl install" to add a model first.`
+		return tr(`Run "llamactl recommend" or "llamactl install" to add a model first.`, `请先运行 "llamactl recommend" 或 "llamactl install" 安装至少一个模型。`)
 	case strings.Contains(msg, "model path already exists"):
-		return `Choose a different alias, or remove the existing model with "llamactl uninstall".`
+		return tr(`Choose a different alias, or remove the existing model with "llamactl uninstall".`, `请指定另一个模型别名，或先用 "llamactl uninstall" 删除同名旧模型。`)
 	case strings.Contains(msg, "split models and projectors are unsupported"):
-		return `Pick a single-file text .gguf quantization (e.g. Q4_K_M.gguf) without "-00001-of-" or "mmproj".`
+		return tr(`Pick a single-file text .gguf quantization (e.g. Q4_K_M.gguf) without "-00001-of-" or "mmproj".`, `请选择单文件 .gguf 量化模型（如 Q4_K_M.gguf），暂不支持分片（-00001-of-）或 mmproj 文件。`)
 	case strings.Contains(msg, "invalid server.key"):
-		return `Run "llamactl stop" then "llamactl key rotate" to generate a valid key.`
+		return tr(`Run "llamactl stop" then "llamactl key rotate" to generate a valid key.`, `请先执行 "llamactl stop"，再运行 "llamactl key rotate" 重新生成密钥。`)
 	case strings.Contains(msg, "dial tcp") || strings.Contains(msg, "no such host") || strings.Contains(msg, "TLS handshake") || strings.Contains(msg, "context deadline exceeded"):
-		return `Check your internet connection or proxy settings and retry (interrupted downloads resume automatically).`
+		return tr(`Check your internet connection or proxy settings and retry (interrupted downloads resume automatically).`, `请检查网络连接或代理设置后重试（中断的下载会自动断点续传）。`)
 	default:
 		return ""
 	}
@@ -264,8 +267,8 @@ func errorHint(err error) string {
 
 // Keep the plain output and its terminal color independent of the command result.
 func printCommandError(err error) {
-	fmt.Fprintln(os.Stderr, styled(os.Stderr, red, "Error:"), singleLine(err.Error()))
+	fmt.Fprintln(os.Stderr, styled(os.Stderr, red, tr("Error:", "错误:")), singleLine(err.Error()))
 	if hint := errorHint(err); hint != "" {
-		fmt.Fprintln(os.Stderr, styled(os.Stderr, yellow, "Hint: "), singleLine(hint))
+		fmt.Fprintln(os.Stderr, styled(os.Stderr, yellow, tr("Hint: ", "建议: ")), singleLine(hint))
 	}
 }
