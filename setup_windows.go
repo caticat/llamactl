@@ -86,7 +86,7 @@ func (a app) setup(requested string) error {
 		return err
 	}
 	success("Engine ready: " + id)
-	fmt.Println("Data:", a.root)
+	fmt.Printf("%s %s\n", styled(os.Stdout, dim, "Data:"), styled(os.Stdout, dim, a.root))
 	return nil
 }
 

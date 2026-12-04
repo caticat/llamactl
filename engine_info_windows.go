@@ -30,11 +30,11 @@ func (a app) versions() error {
 	if err != nil {
 		return err
 	}
-	fmt.Println("llamactl  ", version)
+	fmt.Println(styled(os.Stdout, dim, "llamactl  "), styled(os.Stdout, bold, version))
 	if s.Engine == "" {
-		fmt.Println("llama.cpp  No engine selected")
+		fmt.Println(styled(os.Stdout, dim, "llama.cpp "), styled(os.Stdout, yellow, "No engine selected"))
 	} else {
-		fmt.Println("Selected  ", s.Engine)
+		fmt.Println(styled(os.Stdout, dim, "Selected  "), styled(os.Stdout, green, s.Engine))
 		executable, err := a.engine(s.Engine)
 		if err != nil {
 			return err
@@ -47,7 +47,7 @@ func (a app) versions() error {
 		for _, line := range strings.Split(output, "\n") {
 			line = strings.TrimSpace(line)
 			if value, ok := strings.CutPrefix(line, "version:"); ok {
-				fmt.Println("llama.cpp ", singleLine(strings.TrimSpace(value)))
+				fmt.Println(styled(os.Stdout, dim, "llama.cpp "), singleLine(strings.TrimSpace(value)))
 				reported = true
 				break
 			}
@@ -63,7 +63,7 @@ func (a app) versions() error {
 	}
 	if handle != 0 {
 		syscall.CloseHandle(handle)
-		fmt.Println("Running   ", state.Engine)
+		fmt.Println(styled(os.Stdout, dim, "Running   "), styled(os.Stdout, cyan, state.Engine))
 	}
 	return nil
 }

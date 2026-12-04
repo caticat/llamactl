@@ -160,7 +160,7 @@ func (a app) installEngine(id string, assets []releaseAsset) error {
 	if err := fetchPackages(downloads); err != nil {
 		return err
 	}
-	fmt.Println("Extracting engine...")
+	fmt.Println(styled(os.Stdout, cyan, "Extracting engine..."))
 	for _, pkg := range downloads {
 		if err := extractZip(pkg.path, staging); err != nil {
 			return err
@@ -204,7 +204,7 @@ func (a app) installEngine(id string, assets []releaseAsset) error {
 			}
 		}
 	}
-	fmt.Println("Verifying engine...")
+	fmt.Println(styled(os.Stdout, cyan, "Verifying engine..."))
 	if err := probeEngine(binary); err != nil {
 		return err
 	}

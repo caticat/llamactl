@@ -162,15 +162,15 @@ func (a app) requireStopped() error {
 }
 
 func (a app) printConnectionInfo(port int) {
-	fmt.Printf("Base URL: %s/v1\n", endpoint(port))
+	fmt.Printf("%s %s\n", styled(os.Stdout, dim, "Base URL:"), styled(os.Stdout, cyan, endpoint(port)+"/v1"))
 	if key, err := a.key(false); err == nil {
-		fmt.Printf("API Key:  %s\n", key)
+		fmt.Printf("%s %s\n", styled(os.Stdout, dim, "API Key: "), styled(os.Stdout, bold, key))
 	}
 	if aliases, err := a.modelAliases(); err == nil {
 		if len(aliases) == 0 {
-			fmt.Println("Models:   (none yet; run llamactl install)")
+			fmt.Printf("%s %s\n", styled(os.Stdout, dim, "Models:  "), styled(os.Stdout, dim, "(none yet; run llamactl install)"))
 		} else {
-			fmt.Printf("Models:   %s\n", strings.Join(aliases, ", "))
+			fmt.Printf("%s %s\n", styled(os.Stdout, dim, "Models:  "), styled(os.Stdout, green, strings.Join(aliases, ", ")))
 		}
 	}
 }
@@ -245,20 +245,25 @@ func (a app) status() error {
 		return err
 	}
 	if h == 0 {
-		success("Stopped")
-		fmt.Println("Selected backend:", selectedBackend(settings.Engine))
+		fmt.Println(styled(os.Stdout, yellow, "Stopped"))
+		backend := selectedBackend(settings.Engine)
+		bColor := green
+		if backend == "none" {
+			bColor = yellow
+		}
+		fmt.Printf("%s %s\n", styled(os.Stdout, dim, "Selected backend:"), styled(os.Stdout, bColor, backend))
 		return nil
 	}
-	fmt.Println("Running backend:", selectedBackend(state.Engine))
-	fmt.Println("Selected backend:", selectedBackend(settings.Engine))
+	fmt.Printf("%s %s\n", styled(os.Stdout, dim, "Running backend: "), styled(os.Stdout, green, selectedBackend(state.Engine)))
+	fmt.Printf("%s %s\n", styled(os.Stdout, dim, "Selected backend:"), styled(os.Stdout, bold, selectedBackend(settings.Engine)))
 	if state.Engine != settings.Engine && settings.Engine != "" {
-		fmt.Println("Run restart to use the selected engine.")
+		fmt.Println(styled(os.Stdout, yellow, "Run restart to use the selected engine."))
 	}
 	if !a.ready(state.Port) {
 		return fmt.Errorf("Router PID %d is running but not ready; see logs", state.PID)
 	}
 	success(fmt.Sprintf("Ready %s/v1 (%s)", endpoint(state.Port), state.Engine))
-	fmt.Println("Routing: automatic | one loaded model at a time")
+	fmt.Println(styled(os.Stdout, dim, "Routing: automatic | one loaded model at a time"))
 	a.printConnectionInfo(state.Port)
 	return nil
 }

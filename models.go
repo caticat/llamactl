@@ -109,7 +109,7 @@ func search(args []string) error {
 		printRepository(name, width)
 	}
 	fmt.Println()
-	fmt.Println("For hardware-based suggestions, run llamactl recommend.")
+	fmt.Println(styled(os.Stdout, dim, "For hardware-based suggestions, run llamactl recommend."))
 	return nil
 }
 
@@ -226,11 +226,11 @@ func (a app) list() error {
 			heading("Local models")
 		}
 		count++
-		fmt.Printf("  %s  (%d MiB)\n", name, info.Size()>>20)
-		fmt.Printf("    %s\n", singleLine(m[name].Source))
+		fmt.Printf("  %s  %s\n", styled(os.Stdout, bold, name), styled(os.Stdout, cyan, fmt.Sprintf("%.1f GiB (%d MiB)", float64(info.Size())/(1<<30), info.Size()>>20)))
+		fmt.Println(styled(os.Stdout, dim, "    "+singleLine(m[name].Source)))
 	}
 	if count == 0 {
-		fmt.Println("No local models")
+		fmt.Println(styled(os.Stdout, dim, "No local models"))
 	}
 	return nil
 }

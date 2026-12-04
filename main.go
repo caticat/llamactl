@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-var version = "0.4.11"
+var version = "0.4.12"
 
 const help = `llamactl [--data ABSOLUTE_PATH] COMMAND
 
@@ -48,6 +48,29 @@ Update and maintain
 
 `
 
+func printHelp() {
+	for _, line := range strings.Split(strings.TrimSuffix(help, "\n"), "\n") {
+		switch {
+		case strings.HasPrefix(line, "llamactl "):
+			fmt.Println(styled(os.Stdout, bold, line))
+		case line == "Set up and add models" || line == "Run the Router" || line == "Update and maintain":
+			fmt.Println(styled(os.Stdout, cyan, line))
+		case strings.HasPrefix(line, "  "):
+			if idx := strings.Index(line, "   "); idx > 2 {
+				cmdPart := strings.TrimRight(line[:idx], " ")
+				pad := line[len(cmdPart):idx]
+				desc := strings.TrimLeft(line[idx:], " ")
+				pad += strings.Repeat(" ", len(line[idx:])-len(desc))
+				fmt.Println(styled(os.Stdout, bold, cmdPart) + pad + styled(os.Stdout, dim, desc))
+			} else {
+				fmt.Println(line)
+			}
+		default:
+			fmt.Println(styled(os.Stdout, dim, line))
+		}
+	}
+}
+
 type app struct{ root string }
 type settings struct {
 	Engine   string
@@ -67,7 +90,7 @@ func run(args []string) error {
 		return (app{args[1]}).serve()
 	}
 	globals := flag.NewFlagSet("llamactl", flag.ContinueOnError)
-	globals.Usage = func() { fmt.Print(help) }
+	globals.Usage = printHelp
 	data := globals.String("data", os.Getenv("LLAMACTL_DATA"), "persistent data path")
 	if err := globals.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -78,7 +101,7 @@ func run(args []string) error {
 	args = globals.Args()
 	m := terminalMenu()
 	if len(args) == 0 && m == nil || len(args) > 0 && args[0] == "help" {
-		fmt.Print(help)
+		printHelp()
 		return nil
 	}
 	exe, err := os.Executable()
@@ -116,11 +139,11 @@ func run(args []string) error {
 
 func (a app) dispatch(exe string, m *menu, args []string) error {
 	if args[0] == "help" {
-		fmt.Print(help)
+		printHelp()
 		return nil
 	}
 	if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") {
-		fmt.Print(help)
+		printHelp()
 		return nil
 	}
 	command, operands := args[0], args[1:]

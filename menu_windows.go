@@ -49,6 +49,17 @@ func (m *menu) required(label string) (string, error) {
 	return value, err
 }
 
+func formatMenuOption(text string) string {
+	clean := singleLine(text)
+	if idx := strings.LastIndex(clean, " ("); idx > 0 && strings.HasSuffix(clean, ")") {
+		return clean[:idx] + styled(os.Stderr, dim, clean[idx:])
+	}
+	if idx := strings.Index(clean, "  ["); idx > 0 && strings.HasSuffix(clean, "]") {
+		return clean[:idx] + styled(os.Stderr, green, clean[idx:])
+	}
+	return clean
+}
+
 func (m *menu) choose(title string, options []string, defaultIndex int) (int, error) {
 	const pageSize = 12
 	page := 0
@@ -56,15 +67,16 @@ func (m *menu) choose(title string, options []string, defaultIndex int) (int, er
 	for {
 		end := min(page+pageSize, len(options))
 		for i := page; i < end; i++ {
-			fmt.Fprintf(m.out, "  %d. %s\n", i+1, singleLine(options[i]))
+			num := styled(os.Stderr, cyan, fmt.Sprintf("%2d.", i+1))
+			fmt.Fprintf(m.out, " %s %s\n", num, formatMenuOption(options[i]))
 		}
 		if len(options) > pageSize {
-			fmt.Fprintln(m.out, "  n. Next page   p. Previous page")
+			fmt.Fprintln(m.out, styled(os.Stderr, dim, "  n. Next page   p. Previous page"))
 		}
-		fmt.Fprintln(m.out, "  0. Cancel")
+		fmt.Fprintln(m.out, styled(os.Stderr, dim, "  0. Cancel"))
 		label := "Choose: "
 		if defaultIndex >= 0 {
-			label = fmt.Sprintf("Choose [%d]: ", defaultIndex+1)
+			label = fmt.Sprintf("Choose [%s]: ", styled(os.Stderr, cyan, strconv.Itoa(defaultIndex+1)))
 		}
 		value, err := m.input(label)
 		if err != nil {
