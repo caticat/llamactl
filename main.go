@@ -15,29 +15,37 @@ import (
 	"strings"
 )
 
-var version = "0.4.3"
+var version = "0.4.4"
 
 const help = `llamactl [--data ABSOLUTE_PATH] COMMAND
 
-Run without a command to open the menu in a terminal.
-Omit inputs to choose them interactively. Explicit arguments skip those prompts.
+Run without a command to open the interactive menu.
+Use --help to show this reference.
 
-  search [--limit N] [--urls] QUERY  Search Hugging Face GGUF repositories
-  recommend [--refresh] [--cpu | --vram-mib N]   Suggest models for this PC
-  list                              Show local model aliases
-  install OWNER/REPO FILE [ALIAS]    Download a public GGUF and register it
-  import FILE [ALIAS]                Copy and register a local GGUF
-  uninstall ALIAS                   Remove a model from this data directory
-  setup [--backend cpu|vulkan|cuda]  Prepare the portable llama.cpp engine
-  unsetup [--yes]                   Remove engines, keeping models and settings
-  update [--backend cpu|vulkan|cuda] [--tag TAG]   Update the selected llama.cpp engine
-  self-update                                     Update llamactl from GitHub Releases
-  rollback                          Select the preceding engine
-  start [--yes] [--port PORT]        Start the original llama.cpp Router
-  stop | restart | status            Manage this data directory's Router
-  register | unregister             Manage current user's PATH
-  key [path|show|rotate]                  Locate, display or rotate the Router key
-  version                           Show CLI and selected engine versions
+Set up and add models
+  setup [--backend cpu|vulkan|cuda]             Prepare the llama.cpp engine
+  recommend [--refresh] [--cpu | --vram-mib N]    Suggest models for this PC
+  search [--limit N] [--urls] QUERY              Search Hugging Face GGUF repositories
+  install OWNER/REPO FILE [ALIAS]                Download and register a GGUF model
+  import FILE [ALIAS]                            Copy and register a local GGUF
+  list                                           Show local model aliases
+
+Run the Router
+  start [--yes] [--port PORT]                    Start the Router
+  status                                         Show Router status
+  stop                                           Stop the Router
+  restart [--yes] [--port PORT]                  Restart the Router
+  key [path|show|rotate]                         Locate, display or rotate the Router key
+
+Update and maintain
+  update [--backend cpu|vulkan|cuda] [--tag TAG]  Update llama.cpp for the chosen backend
+  self-update                                    Update llamactl from GitHub Releases
+  rollback                                       Select the preceding llama.cpp engine
+  version                                        Show CLI and engine versions
+  uninstall ALIAS                                Remove a local model
+  unsetup [--yes]                                 Remove engines and keep model data
+  register | unregister                          Manage the current user's PATH
+
 `
 
 type app struct{ root string }

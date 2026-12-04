@@ -58,23 +58,22 @@ Windows 11 x64 的 llama.cpp 管理器。使用原版 llama.cpp Router，客户�
 
 交互终端无参数时打开菜单，重定向或管道下无参数时显示帮助。可以直接提供参数跳过询问，适合脚本。
 
-| 命令 | 用途 |
-| --- | --- |
-| `search [--limit N] [--urls] QUERY` | 搜索 Hugging Face GGUF 仓库，默认显示 10 个仓库 ID |
-| `recommend [--refresh] [--cpu]` | 按当前可用显存和系统内存估算适合的模型 |
-| `list` | 查看本地注册模型 |
-| `install OWNER/REPO FILE [ALIAS]` | 安装公开仓库中的指定 GGUF 文件，FILE 支持仓库内子路径 |
-| `import FILE [ALIAS]` | 复制并注册现有 GGUF，保留原件 |
-| `uninstall ALIAS` | 删除当前数据目录内的已注册模型副本 |
-| `setup [--backend cpu|vulkan|cuda]` | 准备引擎和随包依赖，可重复运行 |
-| `unsetup [--yes]` | 停止 Router 并卸下引擎，保留模型、设置和密钥 |
-| `update [--backend cpu|vulkan|cuda] [--tag TAG]` | 下载并选择官方引擎，保留历史版本 |
-| `rollback` | 选择上一版引擎，下次启动生效 |
-| `start [--yes] [--port PORT]` | 启动 Router，默认端口 8080 |
-| `stop`、`restart`、`status` | 管理当前数据目录的 Router |
-| `register`、`unregister` | 添加或移除 EXE 目录在当前用户 PATH 中的条目 |
-| `key [path|show|rotate]` | 查看密钥文件位置、打印密钥或停止 Router 后轮转密钥 |
-| `version` | 显示 CLI 版本、引擎标签和 llama.cpp 报告的版本 |
+| 任务 | 命令 | 用途 |
+| --- | --- | --- |
+| 准备与选模型 | `setup` | 下载并准备 llama.cpp 引擎及运行库。 |
+| | `recommend` | 按当前可用显存和内存推荐模型。 |
+| | `search` | 搜索 Hugging Face GGUF 仓库。 |
+| | `install` / `import` | 下载模型，或复制现有 GGUF，并注册模型别名。 |
+| | `list` | 查看本地模型及别名。 |
+| 启停与连接 | `start` / `status` / `stop` / `restart` | 启动、检查、停止或重启 Router。 |
+| | `key` | 查看 API Key、文件位置或更换密钥。 |
+| 更新与维护 | `update` | 更新 llama.cpp。日常直接运行，沿用当前后端。 |
+| | `self-update` | 先停止 Router，再用本命令从 GitHub 更新 llamactl 本身。 |
+| | `rollback` | 选回上一版 llama.cpp，下次启动生效。 |
+| | `version` | 查看 llamactl 和 llama.cpp 版本。 |
+| | `uninstall` / `unsetup` | 删除选定模型，或移除引擎并保留模型。 |
+| | `register` / `unregister` | 添加或移除当前用户 PATH 中的 EXE 目录。 |
+| | `help` / `--help` | 查看终端命令帮助。 |
 
 ### 参数说明
 
@@ -94,6 +93,8 @@ Windows 11 x64 的 llama.cpp 管理器。使用原版 llama.cpp Router，客户�
 | key | path 显示密钥文件路径，show 显示密钥，rotate 替换密钥。具体操作见下文。 |
 
 ## 更新哪些组件
+
+llama.cpp 是本项目的推理引擎。这里的后端指 llama.cpp 执行推理的方式。直接运行 update 会沿用当前的 CPU、Vulkan 或 CUDA。运行 update --backend cuda 会下载或复用 CUDA 版 llama.cpp 并把它选为下次启动的引擎。正在运行的 Router 可用 restart 切换。
 
 | 组件 | 更新方式 |
 | --- | --- |
@@ -118,6 +119,8 @@ Windows 11 x64 的 llama.cpp 管理器。使用原版 llama.cpp Router，客户�
 ## 数据、备份与迁移
 
 ### 运行目录与下载位置
+
+setup 下载的 ZIP 暂存在 data/cache/engines/，中断后可续传。校验通过后解压到 data/engines/<版本>-<后端>/，安装成功后清理 ZIP 暂存。默认 data/ 位于 EXE 旁，指定 --data 或 LLAMACTL_DATA 后，这些子目录随数据根目录移动。
 
 便携版解压后，运行目录顶层只有 `llamactl.exe`；首次准备引擎或安装模型时会建立 `data/`。从源码构建时，项目里的 `dist/` 就是这个运行目录。
 
