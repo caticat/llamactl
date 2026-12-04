@@ -72,16 +72,9 @@ func search(args []string) error {
 	if *limit < 1 || *limit > 50 {
 		return errors.New("search limit must be between 1 and 50")
 	}
-	q := url.Values{"search": {query}, "filter": {"gguf"}, "limit": {strconv.Itoa(*limit)}}
-	var models []struct{ ID string }
-	if err := getJSON(hf+"/api/models?"+q.Encode(), &models); err != nil {
+	names, err := searchRepositories(query, *limit)
+	if err != nil {
 		return err
-	}
-	names := make([]string, 0, len(models))
-	for _, model := range models {
-		if repoPattern.MatchString(model.ID) {
-			names = append(names, model.ID)
-		}
 	}
 	if len(names) == 0 {
 		fmt.Println("No matching GGUF repositories")
@@ -98,6 +91,21 @@ func search(args []string) error {
 	fmt.Println()
 	fmt.Println("For hardware-based suggestions, run llamactl recommend.")
 	return nil
+}
+
+func searchRepositories(query string, limit int) ([]string, error) {
+	q := url.Values{"search": {query}, "filter": {"gguf"}, "limit": {strconv.Itoa(limit)}}
+	var models []struct{ ID string }
+	if err := getJSON(hf+"/api/models?"+q.Encode(), &models); err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(models))
+	for _, model := range models {
+		if repoPattern.MatchString(model.ID) {
+			names = append(names, model.ID)
+		}
+	}
+	return names, nil
 }
 
 func hubArtifact(repo, name string) (artifact, error) {

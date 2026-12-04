@@ -124,6 +124,10 @@ func (a app) installEngine(id string, assets []releaseAsset) error {
 		return err
 	}
 	defer os.RemoveAll(staging)
+	cache := a.path("cache", "engines")
+	if err := os.MkdirAll(cache, 0700); err != nil {
+		return err
+	}
 	for _, asset := range assets {
 		hash, ok := strings.CutPrefix(asset.Digest, "sha256:")
 		if !ok {
@@ -133,7 +137,17 @@ func (a app) installEngine(id string, assets []releaseAsset) error {
 		if !art.valid() {
 			return errors.New("invalid release asset integrity metadata")
 		}
-		part := a.path("cache", strings.ToLower(hash)+".part")
+		partName := strings.ToLower(hash) + ".part"
+		part := filepath.Join(cache, partName)
+		// Preserve progress from versions that used the model cache directory.
+		if _, err := os.Stat(part); errors.Is(err, os.ErrNotExist) {
+			legacy := a.path("cache", partName)
+			if info, err := os.Lstat(legacy); err == nil && info.Mode().IsRegular() {
+				if err := os.Rename(legacy, part); err != nil {
+					return err
+				}
+			}
+		}
 		fmt.Printf("Downloading %s (%d MiB)\n", asset.Name, asset.Size>>20)
 		if err := art.fetch(part); err != nil {
 			return err

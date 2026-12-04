@@ -15,8 +15,11 @@ import (
 	"strings"
 )
 
-const version = "0.3.0"
+const version = "0.4.0"
 const help = `llamactl [--data ABSOLUTE_PATH] COMMAND
+
+Run without a command to open the menu in a terminal.
+Omit inputs to choose them interactively. Explicit arguments skip those prompts.
 
   search [--limit N] [--urls] QUERY  Search Hugging Face GGUF repositories
   recommend [--refresh] [--cpu | --vram-mib N]   Suggest models for this PC
@@ -24,14 +27,14 @@ const help = `llamactl [--data ABSOLUTE_PATH] COMMAND
   install OWNER/REPO FILE [ALIAS]    Download a public GGUF and register it
   import FILE [ALIAS]                Copy and register a local GGUF
   uninstall ALIAS                   Remove a model from this data directory
-  setup [--backend cpu|vulkan|cuda] Prepare the portable llama.cpp engine
+  setup [--backend cpu|vulkan|cuda]  Prepare the portable llama.cpp engine
   unsetup [--yes]                   Remove engines, keeping models and settings
   update [--backend cpu|vulkan|cuda] [--tag TAG]
   rollback                          Select the preceding engine
   start [--yes] [--port PORT]        Start the original llama.cpp Router
   stop | restart | status            Manage this data directory's Router
   register | unregister             Manage current user's PATH
-  key [show|rotate]                  Locate, display or rotate the Router key
+  key [path|show|rotate]                  Locate, display or rotate the Router key
   version                           Show CLI and selected engine versions
 `
 
@@ -43,7 +46,7 @@ type settings struct {
 }
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	if err := run(os.Args[1:]); err != nil && !errors.Is(err, errCancelled) {
 		printCommandError(err)
 		os.Exit(1)
 	}
@@ -63,7 +66,8 @@ func run(args []string) error {
 		return err
 	}
 	args = globals.Args()
-	if len(args) == 0 || args[0] == "help" {
+	m := terminalMenu()
+	if len(args) == 0 && m == nil || len(args) > 0 && args[0] == "help" {
 		fmt.Print(help)
 		return nil
 	}
@@ -81,11 +85,38 @@ func run(args []string) error {
 		return errors.New("data path must be absolute")
 	}
 	a := app{filepath.Clean(*data)}
+	if len(args) > 0 {
+		return a.dispatch(exe, m, args)
+	}
+	for {
+		command, err := m.command()
+		if err != nil {
+			return err
+		}
+		if err := a.dispatch(exe, m, []string{command}); err != nil && !errors.Is(err, errCancelled) {
+			printCommandError(err)
+		}
+		fmt.Fprintln(m.out)
+	}
+}
+
+func (a app) dispatch(exe string, m *menu, args []string) error {
+	if args[0] == "help" {
+		fmt.Print(help)
+		return nil
+	}
 	if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") {
 		fmt.Print(help)
 		return nil
 	}
 	command, operands := args[0], args[1:]
+	var err error
+	if m != nil {
+		operands, err = m.complete(command, operands)
+		if err != nil {
+			return err
+		}
+	}
 	switch command {
 	case "search":
 		return search(operands)
@@ -108,7 +139,7 @@ func run(args []string) error {
 			return errors.New("unexpected arguments")
 		}
 	case "uninstall":
-		if len(operands) != 1 {
+		if len(operands) != 1 && !(m != nil && len(operands) == 0) {
 			return errors.New("usage: uninstall ALIAS")
 		}
 	case "import":
@@ -120,8 +151,8 @@ func run(args []string) error {
 			return errors.New("usage: install OWNER/REPO FILE [ALIAS]")
 		}
 	case "key":
-		if len(operands) > 1 || (len(operands) == 1 && operands[0] != "show" && operands[0] != "rotate") {
-			return errors.New("usage: key [show|rotate]")
+		if len(operands) > 1 || (len(operands) == 1 && operands[0] != "path" && operands[0] != "show" && operands[0] != "rotate") {
+			return errors.New("usage: key [path|show|rotate]")
 		}
 	case "start", "restart", "update", "setup", "unsetup":
 	default:
@@ -144,6 +175,12 @@ func run(args []string) error {
 		if err := a.requireStopped(); err != nil {
 			return err
 		}
+		if command == "uninstall" && len(operands) == 0 {
+			operands, err = m.uninstallArgs(a)
+			if err != nil {
+				return err
+			}
+		}
 		if err := a.changeModel(command, operands); err != nil {
 			return err
 		}
@@ -160,12 +197,24 @@ func run(args []string) error {
 		if err := parse(f, operands); err != nil {
 			return err
 		}
+		if m != nil && len(operands) == 0 {
+			*backend, err = m.backend(a, "Select an engine backend")
+			if err != nil {
+				return err
+			}
+		}
 		return a.setup(*backend)
 	case "unsetup":
 		f := flag.NewFlagSet(command, flag.ContinueOnError)
 		yes := f.Bool("yes", false, "confirm removal of engines")
 		if err := parse(f, operands); err != nil {
 			return err
+		}
+		if m != nil && !*yes {
+			if _, err := m.choose("Stop the Router and remove installed engines and their download cache?", []string{"Remove engines and keep models and settings"}, -1); err != nil {
+				return err
+			}
+			*yes = true
 		}
 		return a.unsetup(*yes)
 	case "update":
@@ -174,6 +223,12 @@ func run(args []string) error {
 		tag := f.String("tag", "", "explicit release tag")
 		if err := parse(f, operands); err != nil {
 			return err
+		}
+		if m != nil && len(operands) == 0 {
+			*backend, err = m.backend(a, "Select the backend to update")
+			if err != nil {
+				return err
+			}
 		}
 		return a.update(*backend, *tag)
 	case "rollback":
@@ -204,7 +259,7 @@ func run(args []string) error {
 				return err
 			}
 		}
-		return a.start(exe, *port, *yes)
+		return a.start(exe, *port, *yes, m)
 	case "stop":
 		return a.stop()
 	case "status":

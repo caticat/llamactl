@@ -57,18 +57,17 @@ func (a app) setup(requested string) error {
 	if err != nil {
 		return err
 	}
-	id := bootstrapTag + "-" + backend
-	if strings.HasSuffix(s.Engine, "-"+backend) {
-		if _, err := a.engine(s.Engine); err == nil {
-			id = s.Engine
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
+	id, err := a.installedBackend(s.Engine, backend)
+	if err != nil {
+		return err
 	}
-	if id == bootstrapTag+"-"+backend {
+	if id == "" {
+		id = bootstrapTag + "-" + backend
 		if err := a.installEngine(id, bootstrapRelease.packages(backend)); err != nil {
 			return err
 		}
+	} else {
+		fmt.Println("Using installed engine:", id)
 	}
 	exe, err := a.engine(id)
 	if err != nil {
@@ -89,6 +88,45 @@ func (a app) setup(requested string) error {
 	success("Engine ready: " + id)
 	fmt.Println("Data:", a.root)
 	return nil
+}
+
+func (a app) installedBackend(selected, backend string) (string, error) {
+	suffix := "-" + backend
+	if strings.HasSuffix(selected, suffix) {
+		if _, err := a.engine(selected); err == nil {
+			return selected, nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+	}
+	entries, err := os.ReadDir(a.path("engines"))
+	if err != nil {
+		return "", err
+	}
+	var candidate string
+	var stamp int64
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.IsDir() || !versionName.MatchString(name) || !strings.HasSuffix(name, suffix) {
+			continue
+		}
+		exe, err := a.engine(name)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		info, err := os.Stat(exe)
+		if err != nil {
+			return "", err
+		}
+		if candidate == "" || info.ModTime().UnixNano() > stamp {
+			candidate = name
+			stamp = info.ModTime().UnixNano()
+		}
+	}
+	return candidate, nil
 }
 
 func hasGPUDevice(output string) bool {
@@ -121,15 +159,21 @@ func engineDirectoryRemovable(path string) error {
 		return err
 	}
 	if attrs&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0 || attrs&syscall.FILE_ATTRIBUTE_DIRECTORY == 0 {
-		return errors.New("engine directory must be an ordinary folder; unsetup will not remove a link")
+		return fmt.Errorf("unsetup can only remove ordinary folders: %s", path)
 	}
 	return nil
 }
 
 func (a app) unsetup(yes bool) error {
 	dir := a.path("engines")
-	if err := engineDirectoryRemovable(dir); err != nil {
+	if err := engineDirectoryRemovable(a.path("cache")); err != nil {
 		return err
+	}
+	folders := []string{dir, a.path("cache", "engines"), a.path("cache", "cuda")}
+	for _, folder := range folders {
+		if err := engineDirectoryRemovable(folder); err != nil {
+			return err
+		}
 	}
 	s, err := a.settings()
 	if err != nil {
@@ -145,8 +189,20 @@ func (a app) unsetup(yes bool) error {
 	if err := writeJSON(a.path("config", "settings.json"), s); err != nil {
 		return err
 	}
-	if err := os.RemoveAll(dir); err != nil {
-		return err
+	for _, folder := range folders {
+		if err := os.RemoveAll(folder); err != nil {
+			return err
+		}
+	}
+	// Earlier versions shared the partial-download folder with models.
+	for _, asset := range bootstrapRelease.Assets {
+		hash, ok := strings.CutPrefix(asset.Digest, "sha256:")
+		if !ok {
+			continue
+		}
+		if err := os.Remove(a.path("cache", hash+".part")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 	}
 	success("Engines removed. Models, settings and key are kept in " + a.root)
 	return nil

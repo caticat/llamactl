@@ -191,7 +191,7 @@ func (a app) status() error {
 	return nil
 }
 
-func (a app) start(exe string, port int, yes bool) error {
+func (a app) start(exe string, port int, yes bool, m *menu) error {
 	if _, h, err := a.ownedProcess(false); err != nil {
 		return err
 	} else if h != 0 {
@@ -203,10 +203,17 @@ func (a app) start(exe string, port int, yes bool) error {
 		return err
 	}
 	if s.Engine == "" {
-		if !yes && !confirm("Install the official Windows CPU engine?") {
-			return errors.New("engine installation declined")
+		backend := "cpu"
+		if !yes {
+			if m == nil {
+				return errors.New("no engine selected; run setup first or start --yes")
+			}
+			backend, err = m.backend(a, "No engine selected. Choose a backend to set up")
+			if err != nil {
+				return err
+			}
 		}
-		if err := a.setup("cpu"); err != nil {
+		if err := a.setup(backend); err != nil {
 			return err
 		}
 		s, err = a.settings()
