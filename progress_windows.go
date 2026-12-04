@@ -48,6 +48,9 @@ func (p *transferMeter) creditCached(n int64) {
 	defer p.mu.Unlock()
 	p.done += n
 	p.lastBytes += n
+	if p.live && n > 0 {
+		p.draw()
+	}
 }
 
 func (p *transferMeter) sample() {
@@ -58,11 +61,20 @@ func (p *transferMeter) sample() {
 	p.last, p.lastBytes = now, p.done
 }
 func (p *transferMeter) draw() {
-	fraction := min(1, float64(p.done)/float64(p.total))
+	fraction := 0.0
+	if p.total > 0 {
+		fraction = min(1, float64(p.done)/float64(p.total))
+	}
 	if p.live {
 		cells := int(fraction * 12)
 		fmt.Fprintf(os.Stderr, "\r[%s%s] ", strings.Repeat("=", cells), strings.Repeat("-", 12-cells))
 	}
 	fmt.Fprintf(os.Stderr, "%5.1f%%  %.1f/%.1f MiB  %.2f MiB/s  ", fraction*100, float64(p.done)/(1<<20), float64(p.total)/(1<<20), p.speed)
 }
-func (p *transferMeter) finish() { p.sample(); p.draw(); fmt.Fprintln(os.Stderr) }
+func (p *transferMeter) finish() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.sample()
+	p.draw()
+	fmt.Fprintln(os.Stderr)
+}

@@ -99,15 +99,15 @@ func run(args []string) error {
 		return a.dispatch(exe, m, args)
 	}
 	for {
-		command, err := m.command()
+		cmdArgs, err := m.command(a)
 		if err != nil {
 			return err
 		}
-		if err := a.dispatch(exe, m, []string{command}); err != nil {
+		if err := a.dispatch(exe, m, cmdArgs); err != nil {
 			if !errors.Is(err, errCancelled) {
 				printCommandError(err)
 			}
-		} else if command == "self-update" {
+		} else if cmdArgs[0] == "self-update" {
 			return nil
 		}
 		fmt.Fprintln(m.out)
@@ -135,7 +135,11 @@ func (a app) dispatch(exe string, m *menu, args []string) error {
 	case "search":
 		return search(operands)
 	case "recommend":
-		return a.recommend(operands)
+		installArgs, err := a.recommend(operands, m)
+		if err != nil || len(installArgs) == 0 {
+			return err
+		}
+		return a.dispatch(exe, m, append([]string{"install"}, installArgs...))
 	case "register", "unregister":
 		if len(operands) != 0 {
 			return errors.New("unexpected arguments")
@@ -189,24 +193,56 @@ func (a app) dispatch(exe string, m *menu, args []string) error {
 	switch command {
 	case "list":
 		return a.list()
-	case "install", "import", "uninstall":
-		if err := a.requireStopped(); err != nil {
+	case "install", "import":
+		if err := a.changeModel(command, operands); err != nil {
 			return err
 		}
-		if command == "uninstall" && len(operands) == 0 {
+		if running, _, err := a.isRunning(); err == nil && running {
+			if m != nil {
+				choice, err := m.choose("Router is running. Restart now to load the new model?", []string{"Restart Router now", "Keep running (restart later)"}, 0)
+				if err == nil && choice == 0 {
+					if err := a.stop(); err != nil {
+						return err
+					}
+					return a.start(exe, 0, false, m)
+				}
+			} else {
+				fmt.Println("Router is running. Run llamactl restart to load the new model.")
+			}
+		} else if s, err := a.settings(); err == nil && s.Engine == "" {
+			fmt.Println("Run llamactl setup to prepare the engine.")
+		}
+		return nil
+	case "uninstall":
+		running, _, err := a.isRunning()
+		if err != nil {
+			return err
+		}
+		if running && m == nil {
+			return errors.New("stop this Router first")
+		}
+		if len(operands) == 0 {
 			operands, err = m.uninstallArgs(a)
 			if err != nil {
 				return err
 			}
 		}
-		if err := a.changeModel(command, operands); err != nil {
+		restartAfter := false
+		if running {
+			choice, err := m.choose("Router must stop to remove this model.", []string{"Stop, remove model, and restart Router", "Stop and remove model (leave stopped)"}, 0)
+			if err != nil {
+				return err
+			}
+			restartAfter = choice == 0
+			if err := a.stop(); err != nil {
+				return err
+			}
+		}
+		if err := a.changeModel("uninstall", operands); err != nil {
 			return err
 		}
-		if command == "install" {
-			s, err := a.settings()
-			if err == nil && s.Engine == "" {
-				fmt.Println("Run llamactl setup to prepare the engine.")
-			}
+		if restartAfter {
+			return a.start(exe, 0, false, m)
 		}
 		return nil
 	case "setup":

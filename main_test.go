@@ -181,3 +181,52 @@ func TestZipRejectsTraversal(t *testing.T) {
 		t.Fatalf("unsafe file created: %v", err)
 	}
 }
+
+func TestDefaultAliasSanitizationAndImport(t *testing.T) {
+	for _, tc := range []struct {
+		file, want string
+	}{
+		{"Qwen3-0.6B-Q8_0.gguf", "qwen3-0-6b-q8_0"},
+		{"Qwen3-1.7B-Q8_0.gguf", "qwen3-1-7b-q8_0"},
+		{"My Model (v2.1).gguf", "my-model-v2-1"},
+		{"--leading..dots--.gguf", "leading-dots"},
+	} {
+		got := defaultAlias(tc.file)
+		if got != tc.want || !validAlias(got) {
+			t.Errorf("defaultAlias(%q) = %q (valid=%v), want %q", tc.file, got, validAlias(got), tc.want)
+		}
+	}
+	a := newTestApp(t)
+	src := filepath.Join(t.TempDir(), "Qwen3-0.6B-Q8_0.gguf")
+	b := make([]byte, 24)
+	copy(b, []byte("GGUF\x03"))
+	if err := os.WriteFile(src, b, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.changeModel("import", []string{src}); err != nil {
+		t.Fatalf("import with dotted filename failed: %v", err)
+	}
+	aliases, err := a.modelAliases()
+	if err != nil || len(aliases) != 1 || aliases[0] != "qwen3-0-6b-q8_0" {
+		t.Fatalf("unexpected aliases %v: %v", aliases, err)
+	}
+}
+
+func TestReplaceFileOverwritesExistingBackup(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "current.exe")
+	dst := filepath.Join(dir, "current.exe.previous")
+	if err := os.WriteFile(src, []byte("v2"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, []byte("v1"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := replaceFile(src, dst); err != nil {
+		t.Fatalf("replaceFile failed when target existed: %v", err)
+	}
+	got, err := os.ReadFile(dst)
+	if err != nil || string(got) != "v2" {
+		t.Fatalf("unexpected dst content %q: %v", got, err)
+	}
+}

@@ -50,6 +50,26 @@ func validAlias(name string) bool {
 	return aliasPattern.MatchString(name) && !reserved.MatchString(name)
 }
 
+func defaultAlias(filename string) string {
+	raw := strings.ToLower(strings.TrimSuffix(filepath.Base(filename), filepath.Ext(filename)))
+	var b strings.Builder
+	prevDash := false
+	for _, r := range raw {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_' {
+			b.WriteRune(r)
+			prevDash = false
+		} else if b.Len() > 0 && !prevDash {
+			b.WriteByte('-')
+			prevDash = true
+		}
+	}
+	alias := strings.TrimRight(b.String(), "-")
+	if len(alias) > 80 {
+		alias = strings.TrimRight(alias[:80], "-")
+	}
+	return alias
+}
+
 func validateFilename(name string) error {
 	base := strings.ToLower(path.Base(name))
 	if !strings.HasSuffix(base, ".gguf") || strings.HasPrefix(base, "mmproj") || shardPattern.MatchString(base) {
@@ -157,6 +177,29 @@ func hubArtifact(repo, name string) (artifact, error) {
 	return artifact{}, errors.New("file not found or Hub omitted LFS integrity metadata")
 }
 
+func (a app) modelAliases() ([]string, error) {
+	m, err := a.registry()
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(m))
+	for name := range m {
+		info, err := os.Lstat(a.modelPath(name))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("invalid model file for %s", name)
+		}
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
 func (a app) list() error {
 	m, err := a.registry()
 	if err != nil {
@@ -219,7 +262,7 @@ func (a app) changeModel(command string, args []string) error {
 	if err := validateFilename(base); err != nil {
 		return err
 	}
-	alias := strings.ToLower(strings.TrimSuffix(base, filepath.Ext(base)))
+	alias := defaultAlias(base)
 	if command == "import" && len(args) == 2 || command == "install" && len(args) == 3 {
 		alias = strings.ToLower(args[len(args)-1])
 	}

@@ -98,14 +98,143 @@ func (m *menu) choose(title string, options []string, defaultIndex int) (int, er
 	}
 }
 
-func (m *menu) command() (string, error) {
-	commands := []string{"setup", "recommend", "install", "start", "status", "list", "search", "stop", "update", "import", "uninstall", "key", "restart", "rollback", "unsetup", "version", "register", "unregister", "self-update", "help"}
-	labels := []string{"Set up the engine", "Recommend models for this PC", "Install a model", "Start the Router", "Show Router status", "List installed models", "Search Hugging Face", "Stop the Router", "Update the engine", "Import a local model", "Remove a model", "Manage the API key", "Restart the Router", "Roll back the engine", "Remove engines", "Show versions", "Add llamactl to user PATH", "Remove llamactl from user PATH", "Update llamactl itself", "Show command help"}
-	index, err := m.choose("llamactl", labels, -1)
-	if err != nil {
-		return "", err
+func (a app) menuSummary() string {
+	engine := "none"
+	if s, err := a.settings(); err == nil && s.Engine != "" {
+		engine = selectedBackend(s.Engine)
 	}
-	return commands[index], nil
+	router := "Stopped"
+	if running, state, err := a.isRunning(); err == nil && running {
+		router = fmt.Sprintf("Running (%s/v1)", endpoint(state.Port))
+	}
+	models := 0
+	if aliases, err := a.modelAliases(); err == nil {
+		models = len(aliases)
+	}
+	return fmt.Sprintf("Engine: %s | Router: %s | Models: %d", engine, router, models)
+}
+
+func (m *menu) command(a app) ([]string, error) {
+	for {
+		running, _, _ := a.isRunning()
+		fmt.Fprintln(m.out, styled(os.Stderr, yellow, a.menuSummary()))
+		var actions [][]string
+		var labels []string
+		if running {
+			actions = [][]string{
+				{"stop"},
+				{"restart"},
+				{"status"},
+				{"recommend"},
+				{"install"},
+				{"_models"},
+				{"setup"},
+				{"_maintain"},
+			}
+			labels = []string{
+				"Stop Router (stop)",
+				"Restart Router (restart)",
+				"Connection info & status (status)",
+				"Recommend & install a model (recommend)",
+				"Install a model from Hugging Face (install)",
+				"Models: list / import / remove / search ...",
+				"Set up or switch engine (setup)",
+				"Maintenance, key & updates ...",
+			}
+		} else {
+			actions = [][]string{
+				{"setup"},
+				{"recommend"},
+				{"install"},
+				{"start"},
+				{"_models"},
+				{"_maintain"},
+			}
+			labels = []string{
+				"Set up or switch engine (setup)",
+				"Recommend & install a model (recommend)",
+				"Install a model from Hugging Face (install)",
+				"Start Router (start)",
+				"Models: list / import / remove / search ...",
+				"Status, key, updates & maintenance ...",
+			}
+		}
+		index, err := m.choose("llamactl "+version, labels, -1)
+		if err != nil {
+			return nil, err
+		}
+		picked := actions[index]
+		switch picked[0] {
+		case "_models":
+			sub, err := m.modelsSubmenu()
+			if errors.Is(err, errCancelled) {
+				fmt.Fprintln(m.out)
+				continue
+			}
+			return sub, err
+		case "_maintain":
+			sub, err := m.maintenanceSubmenu()
+			if errors.Is(err, errCancelled) {
+				fmt.Fprintln(m.out)
+				continue
+			}
+			return sub, err
+		default:
+			return picked, nil
+		}
+	}
+}
+
+func (m *menu) modelsSubmenu() ([]string, error) {
+	actions := [][]string{
+		{"list"},
+		{"import"},
+		{"uninstall"},
+		{"search"},
+	}
+	labels := []string{
+		"List installed models (list)",
+		"Import a local GGUF file (import)",
+		"Remove a model (uninstall)",
+		"Search Hugging Face (search)",
+	}
+	index, err := m.choose("Models", labels, -1)
+	if err != nil {
+		return nil, err
+	}
+	return actions[index], nil
+}
+
+func (m *menu) maintenanceSubmenu() ([]string, error) {
+	actions := [][]string{
+		{"status"},
+		{"key"},
+		{"update"},
+		{"rollback"},
+		{"self-update"},
+		{"version"},
+		{"unsetup"},
+		{"register"},
+		{"unregister"},
+		{"help"},
+	}
+	labels := []string{
+		"Show Router status (status)",
+		"Manage API key (key)",
+		"Update llama.cpp engine (update)",
+		"Roll back llama.cpp engine (rollback)",
+		"Update llamactl itself (self-update)",
+		"Show versions (version)",
+		"Remove engines and keep models (unsetup)",
+		"Add llamactl to user PATH (register)",
+		"Remove llamactl from user PATH (unregister)",
+		"Show command help (help)",
+	}
+	index, err := m.choose("Maintenance & settings", labels, -1)
+	if err != nil {
+		return nil, err
+	}
+	return actions[index], nil
 }
 
 func (m *menu) backend(a app, title string) (string, error) {
@@ -191,7 +320,13 @@ func (m *menu) installArgs(args []string) ([]string, error) {
 }
 
 func (m *menu) modelAlias(args []string) ([]string, error) {
-	alias, err := m.input("Model alias [Enter uses the filename]: ")
+	label := "Model alias [Enter uses the filename]: "
+	if len(args) > 0 {
+		if suggested := defaultAlias(args[len(args)-1]); validAlias(suggested) {
+			label = fmt.Sprintf("Model alias [Enter uses %s]: ", suggested)
+		}
+	}
+	alias, err := m.input(label)
 	if err != nil {
 		return nil, err
 	}

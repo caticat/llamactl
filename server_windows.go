@@ -104,16 +104,41 @@ func (a app) ownedProcess(terminate bool) (serverState, syscall.Handle, error) {
 	return state, h, nil
 }
 
+func (a app) isRunning() (bool, serverState, error) {
+	state, h, err := a.ownedProcess(false)
+	if err != nil {
+		return false, state, err
+	}
+	if h == 0 {
+		return false, state, nil
+	}
+	syscall.CloseHandle(h)
+	return true, state, nil
+}
+
 func (a app) requireStopped() error {
-	_, h, err := a.ownedProcess(false)
+	running, _, err := a.isRunning()
 	if err != nil {
 		return err
 	}
-	if h == 0 {
+	if !running {
 		return nil
 	}
-	syscall.CloseHandle(h)
 	return errors.New("stop this Router first")
+}
+
+func (a app) printConnectionInfo(port int) {
+	fmt.Printf("Base URL: %s/v1\n", endpoint(port))
+	if key, err := a.key(false); err == nil {
+		fmt.Printf("API Key:  %s\n", key)
+	}
+	if aliases, err := a.modelAliases(); err == nil {
+		if len(aliases) == 0 {
+			fmt.Println("Models:   (none yet; run llamactl install)")
+		} else {
+			fmt.Printf("Models:   %s\n", strings.Join(aliases, ", "))
+		}
+	}
 }
 
 func (a app) stop() error {
@@ -200,6 +225,7 @@ func (a app) status() error {
 	}
 	success(fmt.Sprintf("Ready %s/v1 (%s)", endpoint(state.Port), state.Engine))
 	fmt.Println("Routing: automatic | one loaded model at a time")
+	a.printConnectionInfo(state.Port)
 	return nil
 }
 
@@ -295,6 +321,7 @@ func (a app) start(exe string, port int, yes bool, m *menu) error {
 			if a.ready(s.Port) {
 				started = true
 				success(fmt.Sprintf("Ready %s/v1", endpoint(s.Port)))
+				a.printConnectionInfo(s.Port)
 				return nil
 			}
 		}

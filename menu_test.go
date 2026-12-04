@@ -65,3 +65,28 @@ func TestUnsetupSeparatesDownloadCaches(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestGroupedMenuAndAliasPrompt(t *testing.T) {
+	a := newTestApp(t)
+	var out bytes.Buffer
+	// Open models submenu (5), cancel back to main menu (0), then pick setup (1).
+	m := testMenu("5\n0\n1\n", &out)
+	cmd, err := m.command(a)
+	if err != nil || len(cmd) != 1 || cmd[0] != "setup" {
+		t.Fatalf("command = %v, err = %v", cmd, err)
+	}
+	text := out.String()
+	if !strings.Contains(text, "Engine: none | Router: Stopped | Models: 0") {
+		t.Fatalf("missing status summary in menu output:\n%s", text)
+	}
+	if strings.Contains(text, "Next page") {
+		t.Fatalf("main menu should fit on one page:\n%s", text)
+	}
+
+	out.Reset()
+	m = testMenu("\n", &out)
+	args, err := m.modelAlias([]string{"Qwen/Qwen3-0.6B-GGUF", "Qwen3-0.6B-Q8_0.gguf"})
+	if err != nil || len(args) != 2 || !strings.Contains(out.String(), "qwen3-0-6b-q8_0") {
+		t.Fatalf("modelAlias = %v, err = %v, out = %q", args, err, out.String())
+	}
+}

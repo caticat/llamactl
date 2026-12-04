@@ -13,6 +13,11 @@ func TestRecommendationTiers(t *testing.T) {
 	if err := catalog.validate(); err != nil {
 		t.Fatal(err)
 	}
+	for _, m := range catalog.Models {
+		if alias := defaultAlias(m.File); !validAlias(alias) {
+			t.Fatalf("catalog model %q has invalid default alias %q", m.File, alias)
+		}
+	}
 	for _, tc := range []struct {
 		free uint64
 		top  string

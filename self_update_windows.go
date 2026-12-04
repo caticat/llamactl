@@ -92,11 +92,11 @@ func (a app) installCLI(exe string, latest release) error {
 			return fmt.Errorf("downloaded executable did not report release %s", latest.Tag)
 		}
 		backup := exe + ".previous"
-		if err := os.Rename(exe, backup); err != nil {
+		if err := replaceFile(exe, backup); err != nil {
 			return fmt.Errorf("could not save previous executable: %w", err)
 		}
-		if err := os.Rename(replacement, exe); err != nil {
-			return errors.Join(err, os.Rename(backup, exe))
+		if err := replaceFile(replacement, exe); err != nil {
+			return errors.Join(err, replaceFile(backup, exe))
 		}
 		if err := os.Remove(part); err != nil {
 			warning(err.Error())

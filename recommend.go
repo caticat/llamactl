@@ -109,7 +109,7 @@ func estimates(models []modelCandidate, free, reserve uint64) []estimatedFit {
 	return matches
 }
 
-func showEstimates(label string, sample memorySample, models []modelCandidate, reserve uint64) {
+func showEstimates(label string, sample memorySample, models []modelCandidate, reserve uint64) []estimatedFit {
 	heading(fmt.Sprintf("%s | %.1f GiB free (%s)", label, float64(sample.freeMiB)/1024, sample.source))
 	matches := estimates(models, sample.freeMiB, reserve)
 	if len(matches) == 0 {
@@ -120,30 +120,42 @@ func showEstimates(label string, sample memorySample, models []modelCandidate, r
 			match.model.File, float64(match.model.Bytes)/(1<<30), float64(match.needMiB)/1024)
 		fmt.Printf("    llamactl install %s %s\n", match.model.Repo, match.model.File)
 	}
+	return matches
 }
 
-func (a app) recommend(args []string) error {
+func (a app) recommend(args []string, m *menu) ([]string, error) {
 	f := flag.NewFlagSet("recommend", flag.ContinueOnError)
 	refresh := f.Bool("refresh", false, "refresh the catalog from the public project")
 	cpu := f.Bool("cpu", false, "show only RAM-based options")
 	vram := f.Uint64("vram-mib", 0, "use this explicit GPU memory budget")
 	if err := parse(f, args); err != nil {
-		return err
+		return nil, err
 	}
 	if *cpu && *vram != 0 {
-		return errors.New("--cpu and --vram-mib are mutually exclusive")
+		return nil, errors.New("--cpu and --vram-mib are mutually exclusive")
 	}
 	s, err := a.settings()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	catalog, err := a.catalog(*refresh)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	heading(fmt.Sprintf("Model recommendations | catalog %d | selected backend: %s", catalog.Revision, selectedBackend(s.Engine)))
 	fmt.Println("Estimates use GGUF size + 25% plus headroom. Context, workload and drivers affect actual fit.")
 	fmt.Println()
+	var picks []modelCandidate
+	seen := map[string]bool{}
+	collect := func(matches []estimatedFit) {
+		for _, match := range matches {
+			key := strings.ToLower(match.model.Repo + "/" + match.model.File)
+			if !seen[key] {
+				seen[key] = true
+				picks = append(picks, match.model)
+			}
+		}
+	}
 	if !*cpu {
 		gpu := memorySample{"GPU", "manual budget", *vram}
 		if *vram == 0 {
@@ -156,7 +168,7 @@ func (a app) recommend(args []string) error {
 		if gpu.freeMiB == 0 {
 			warning("GPU memory unavailable. Install a compatible GPU engine or supply --vram-mib for an estimate.")
 		} else {
-			showEstimates(gpu.name, gpu, catalog.Models, 1024)
+			collect(showEstimates(gpu.name, gpu, catalog.Models, 1024))
 			if backend := selectedBackend(s.Engine); backend == "CPU" || backend == "none" {
 				fmt.Println("  GPU use requires a compatible Vulkan or CUDA engine.")
 			}
@@ -167,9 +179,31 @@ func (a app) recommend(args []string) error {
 	if ram.source == "" {
 		warning("Windows did not report available system RAM.")
 	} else {
-		showEstimates("CPU / RAM", ram, catalog.Models, 2048)
+		collect(showEstimates("CPU / RAM", ram, catalog.Models, 2048))
 	}
 	fmt.Println()
+	if m != nil && len(picks) > 0 {
+		options := make([]string, len(picks))
+		for i, c := range picks {
+			options[i] = fmt.Sprintf("%s (%.1f GiB)", c.File, float64(c.Bytes)/(1<<30))
+		}
+		index, err := m.choose("Install a recommended model now? (Enter skips)", options, -1)
+		if err != nil {
+			if errors.Is(err, errCancelled) {
+				return nil, nil
+			}
+			return nil, err
+		}
+		chosen := picks[index]
+		installArgs, err := m.modelAlias([]string{chosen.Repo, chosen.File})
+		if err != nil {
+			if errors.Is(err, errCancelled) {
+				return nil, nil
+			}
+			return nil, err
+		}
+		return installArgs, nil
+	}
 	fmt.Println("Review the model's license before use. Installing a model is a separate command.")
-	return nil
+	return nil, nil
 }
