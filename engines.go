@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -128,6 +129,8 @@ func (a app) installEngine(id string, assets []releaseAsset) error {
 	if err := os.MkdirAll(cache, 0700); err != nil {
 		return err
 	}
+	var downloads []packageDownload
+	seen := map[string]bool{}
 	for _, asset := range assets {
 		hash, ok := strings.CutPrefix(asset.Digest, "sha256:")
 		if !ok {
@@ -148,14 +151,17 @@ func (a app) installEngine(id string, assets []releaseAsset) error {
 				}
 			}
 		}
-		fmt.Printf("Downloading %s (%d MiB)\n", asset.Name, asset.Size>>20)
-		if err := art.fetch(part); err != nil {
-			return err
+		if seen[part] {
+			return errors.New("duplicate package digest")
 		}
-		if err := extractZip(part, staging); err != nil {
-			return err
-		}
-		if err := os.Remove(part); err != nil {
+		seen[part] = true
+		downloads = append(downloads, packageDownload{art, part, asset.Name})
+	}
+	if err := fetchPackages(downloads); err != nil {
+		return err
+	}
+	for _, pkg := range downloads {
+		if err := extractZip(pkg.path, staging); err != nil {
 			return err
 		}
 	}
@@ -200,7 +206,15 @@ func (a app) installEngine(id string, assets []releaseAsset) error {
 	if err := probeEngine(binary); err != nil {
 		return err
 	}
-	return os.Rename(binDir, a.path("engines", id))
+	if err := os.Rename(binDir, a.path("engines", id)); err != nil {
+		return err
+	}
+	for _, pkg := range downloads {
+		if err := os.Remove(pkg.path); err != nil {
+			warning(err.Error())
+		}
+	}
+	return nil
 }
 
 func probeEngine(binary string) error {
@@ -266,4 +280,50 @@ func extractEntry(entry *zip.File, path string) error {
 	}
 	_, err = io.Copy(out, io.LimitReader(in, int64(entry.UncompressedSize64)+1))
 	return errors.Join(err, out.Close())
+}
+
+type packageDownload struct {
+	artifact artifact
+	path     string
+	name     string
+}
+
+func fetchPackages(packages []packageDownload) error {
+	const limit = 2
+	if len(packages) == 0 {
+		return errors.New("no release packages")
+	}
+	var total int64
+	for _, pkg := range packages {
+		total += pkg.artifact.Size
+		fmt.Printf("  %s (%d MiB)\n", pkg.name, pkg.artifact.Size>>20)
+	}
+	fmt.Printf("Downloading %d package(s), up to %d at once\n", len(packages), min(len(packages), limit))
+	meter := newTransferMeter(0, total)
+	defer meter.finish()
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	jobs := make(chan packageDownload, len(packages))
+	for _, pkg := range packages {
+		jobs <- pkg
+	}
+	close(jobs)
+	var workers sync.WaitGroup
+	for range min(limit, len(packages)) {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for pkg := range jobs {
+				if ctx.Err() != nil {
+					return
+				}
+				if err := pkg.artifact.fetchWithMeter(ctx, pkg.path, meter); err != nil {
+					cancel(fmt.Errorf("%s: %w", pkg.name, err))
+					return
+				}
+			}
+		}()
+	}
+	workers.Wait()
+	return context.Cause(ctx)
 }

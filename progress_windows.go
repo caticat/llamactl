@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
 
 type transferMeter struct {
+	mu                     sync.Mutex
 	total, done, lastBytes int64
 	last                   time.Time
 	live                   bool
@@ -24,6 +26,8 @@ func newTransferMeter(offset, total int64) *transferMeter {
 	return p
 }
 func (p *transferMeter) Write(b []byte) (int, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.done += int64(len(b))
 	elapsed := time.Since(p.last)
 	interval := 500 * time.Millisecond
@@ -39,6 +43,13 @@ func (p *transferMeter) Write(b []byte) (int, error) {
 	}
 	return len(b), nil
 }
+func (p *transferMeter) creditCached(n int64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.done += n
+	p.lastBytes += n
+}
+
 func (p *transferMeter) sample() {
 	now := time.Now()
 	if p.done > p.lastBytes {

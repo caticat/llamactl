@@ -72,6 +72,15 @@ func (art artifact) verify(path string) error {
 
 func (art artifact) fetch(path string) error {
 	if !art.valid() {
+		return errors.New("invalid download metadata")
+	}
+	meter := newTransferMeter(0, art.Size)
+	defer meter.finish()
+	return art.fetchWithMeter(context.Background(), path, meter)
+}
+
+func (art artifact) fetchWithMeter(parent context.Context, path string, meter *transferMeter) error {
+	if !art.valid() {
 		return errors.New("upstream did not supply a valid size and SHA-256")
 	}
 	var offset int64
@@ -79,6 +88,7 @@ func (art artifact) fetch(path string) error {
 		offset = info.Size()
 		if offset == art.Size {
 			if art.verify(path) == nil {
+				meter.creditCached(art.Size)
 				return nil
 			}
 			if err := os.Remove(path); err != nil {
@@ -92,7 +102,7 @@ func (art artifact) fetch(path string) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Hour)
+	ctx, cancel := context.WithTimeout(parent, 6*time.Hour)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", art.URL, nil)
 	if err != nil {
@@ -126,9 +136,8 @@ func (art artifact) fetch(path string) error {
 	if err != nil {
 		return err
 	}
-	meter := newTransferMeter(offset, art.Size)
+	meter.creditCached(offset)
 	n, err := io.Copy(f, io.TeeReader(io.LimitReader(resp.Body, art.Size-offset+1), meter))
-	meter.finish()
 	if err == nil {
 		err = f.Sync()
 	}

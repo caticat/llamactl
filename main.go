@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-const version = "0.4.1"
+const version = "0.4.2"
 const help = `llamactl [--data ABSOLUTE_PATH] COMMAND
 
 Run without a command to open the menu in a terminal.
