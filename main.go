@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-var version = "0.4.17"
+var version = "0.4.18"
 
 const help = `llamactl [--data ABSOLUTE_PATH] [--lang en|zh] COMMAND
 
@@ -130,9 +130,12 @@ func run(args []string) error {
 		return (app{args[1]}).serve()
 	}
 	globals := flag.NewFlagSet("llamactl", flag.ContinueOnError)
-	globals.Usage = printHelp
 	data := globals.String("data", os.Getenv("LLAMACTL_DATA"), "persistent data path")
 	lang := globals.String("lang", os.Getenv("LLAMACTL_LANG"), "UI language: en or zh")
+	globals.Usage = func() {
+		_ = setLang(*lang)
+		printHelp()
+	}
 	if err := globals.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
