@@ -221,7 +221,51 @@ func githubCLIToken() string {
 	return strings.TrimSpace(string(out))
 }
 
+func errorHint(err error) string {
+	if err == nil {
+		return ""
+	}
+	msg := err.Error()
+	switch {
+	case strings.Contains(msg, "GitHub API rate limit"):
+		return `Run "gh auth login" once (auto-detected), or set $env:GH_TOKEN="your_token" and retry. For initial setup without API limits, use "llamactl setup".`
+	case strings.Contains(msg, "stop this Router first"):
+		return `Run "llamactl stop" first, then retry this command.`
+	case strings.Contains(msg, "no engine selected"):
+		return `Run "llamactl setup" to prepare an engine (CPU, Vulkan, or CUDA).`
+	case strings.Contains(msg, "Microsoft Visual C++ x64 runtime is missing"):
+		return `Install the x64 redistributable (not x86), restart Windows if prompted, then retry "llamactl setup".`
+	case strings.Contains(msg, "found no compatible GPU device"):
+		return `Update your GPU driver, or run "llamactl setup --backend cpu" to use CPU.`
+	case strings.Contains(msg, "no CUDA") && strings.Contains(msg, "compatible with driver"):
+		return `Update your NVIDIA driver, or switch backend with "llamactl setup --backend vulkan" (or cpu).`
+	case strings.Contains(msg, "unavailable:") && strings.HasPrefix(msg, "port "):
+		return `Another program is using this port. Try "llamactl start --port 8081".`
+	case strings.Contains(msg, "cannot lock data directory"):
+		return `Close any other running llamactl command using the same data directory and retry.`
+	case strings.Contains(msg, "Router exited") || strings.Contains(msg, "Router startup timed out") || strings.Contains(msg, "is running but not ready"):
+		return `Check data/logs/server.log for details. If memory/VRAM is tight, try a smaller model or switch backend with "llamactl setup".`
+	case strings.Contains(msg, "no preceding engine"):
+		return `Rollback is available after switching or updating engines with "setup" or "update".`
+	case strings.Contains(msg, "no registered models"):
+		return `Run "llamactl recommend" or "llamactl install" to add a model first.`
+	case strings.Contains(msg, "model path already exists"):
+		return `Choose a different alias, or remove the existing model with "llamactl uninstall".`
+	case strings.Contains(msg, "split models and projectors are unsupported"):
+		return `Pick a single-file text .gguf quantization (e.g. Q4_K_M.gguf) without "-00001-of-" or "mmproj".`
+	case strings.Contains(msg, "invalid server.key"):
+		return `Run "llamactl stop" then "llamactl key rotate" to generate a valid key.`
+	case strings.Contains(msg, "dial tcp") || strings.Contains(msg, "no such host") || strings.Contains(msg, "TLS handshake") || strings.Contains(msg, "context deadline exceeded"):
+		return `Check your internet connection or proxy settings and retry (interrupted downloads resume automatically).`
+	default:
+		return ""
+	}
+}
+
 // Keep the plain output and its terminal color independent of the command result.
 func printCommandError(err error) {
 	fmt.Fprintln(os.Stderr, styled(os.Stderr, red, "Error:"), singleLine(err.Error()))
+	if hint := errorHint(err); hint != "" {
+		fmt.Fprintln(os.Stderr, styled(os.Stderr, yellow, "Hint: "), singleLine(hint))
+	}
 }

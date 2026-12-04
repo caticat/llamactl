@@ -267,3 +267,22 @@ func TestGitHubEnvTokenPrecedence(t *testing.T) {
 		t.Fatalf("githubEnvToken() = %q, want from-gh-token", got)
 	}
 }
+
+func TestErrorHintsCoverCommonFailures(t *testing.T) {
+	for _, tc := range []struct {
+		errMsg   string
+		wantPart string
+	}{
+		{"GitHub API rate limit reached; retry later", "gh auth login"},
+		{"stop this Router first", "llamactl stop"},
+		{"port 8080 unavailable: bind failed", "--port 8081"},
+		{"no CUDA release package compatible with driver CUDA 13.2", "NVIDIA driver"},
+		{"Router exited: exit status 1; see server.log", "server.log"},
+		{"dial tcp: lookup huggingface.co: no such host", "internet connection"},
+	} {
+		hint := errorHint(fmt.Errorf("%s", tc.errMsg))
+		if !strings.Contains(hint, tc.wantPart) {
+			t.Errorf("errorHint(%q) = %q, want substring %q", tc.errMsg, hint, tc.wantPart)
+		}
+	}
+}
