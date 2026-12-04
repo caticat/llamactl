@@ -31,7 +31,7 @@ Windows 11 x64 的 llama.cpp 管理器。使用原版 llama.cpp Router，客户�
 
 | 步骤 | 需要做什么 |
 | --- | --- |
-| `setup` | 选择 CPU、Vulkan 或 CUDA。首次 Enter 选 CPU，之后 Enter 选当前后端。引擎和配套 DLL 自动下载、校验、解压。同后端已有引擎时复用。 |
+| `setup` | 选择 CPU、Vulkan 或 CUDA。首次交互选择会检测 NVIDIA 驱动，检测成功时 Enter 选 CUDA，否则选 CPU。之后 Enter 选当前后端。引擎和模型下载均显示进度、百分比、已下载大小和传输速度。引擎和配套 DLL 自动下载、校验、解压。同后端已有引擎时复用。 |
 | `recommend`（可选） | 按当前空闲显存和可用内存查看候选。已经选好模型时可以跳过。已有本地 GGUF 时可用 `import` 代替 `install`。 |
 | `install` | 输入模型名或 Hugging Face 仓库 ID，选仓库和 GGUF 文件，按提示设置别名。 |
 | `start` | 启动 Router。客户端的 Base URL 默认是 `http://127.0.0.1:8080/v1`，API Key 用 `key` 菜单查看，模型 ID 用 `list` 查看。 |

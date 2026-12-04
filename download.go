@@ -126,7 +126,9 @@ func (art artifact) fetch(path string) error {
 	if err != nil {
 		return err
 	}
-	n, err := io.Copy(f, io.LimitReader(resp.Body, art.Size-offset+1))
+	meter := newTransferMeter(offset, art.Size)
+	n, err := io.Copy(f, io.TeeReader(io.LimitReader(resp.Body, art.Size-offset+1), meter))
+	meter.finish()
 	if err == nil {
 		err = f.Sync()
 	}

@@ -52,7 +52,7 @@ func (m *menu) required(label string) (string, error) {
 func (m *menu) choose(title string, options []string, defaultIndex int) (int, error) {
 	const pageSize = 12
 	page := 0
-	fmt.Fprintln(m.out, title)
+	fmt.Fprintln(m.out, styled(os.Stderr, cyan, title))
 	for {
 		end := min(page+pageSize, len(options))
 		for i := page; i < end; i++ {
@@ -121,6 +121,17 @@ func (m *menu) backend(a app, title string) (string, error) {
 		defaultIndex = 1
 	case "CUDA":
 		defaultIndex = 2
+	}
+	if s.Engine == "" {
+		_, driver := a.gpuMemory()
+		if driver != "" {
+			defaultIndex = 2
+			labels[2] += "  [recommended: NVIDIA detected]"
+		} else {
+			labels[0] += "  [default: CPU]"
+		}
+	} else {
+		labels[defaultIndex] += "  [current]"
 	}
 	index, err := m.choose(title, labels, defaultIndex)
 	if err != nil {
