@@ -78,6 +78,24 @@ Windows 11 x64 的 llama.cpp 管理器。使用原版 llama.cpp Router，客户�
 
 ## 数据、备份与迁移
 
+### 运行目录与下载位置
+
+便携版解压后，运行目录顶层只有 `llamactl.exe`；首次准备引擎或安装模型时会建立 `data/`。从源码构建时，项目里的 `dist/` 就是这个运行目录。
+
+| EXE 旁的路径 | 存放内容 | 何时使用 |
+| --- | --- | --- |
+| `data/engines/` | 按版本和后端分开的 llama.cpp 程序、DLL | setup、update 将校验通过的包解压到这里，旧版本可用于回滚 |
+| `data/models/` | 已安装或导入的 GGUF 模型副本 | Router 加载模型；备份时与 config 一起复制 |
+| `data/config/` | 引擎选择、端口、模型注册信息和 API 密钥 | 重启或更换 EXE 后继续使用 |
+| `data/cache/` | 下载暂存和可重建的缓存 | 引擎压缩包在 engines 子目录中续传，安装成功后移除；模型下载暂存也在 cache 内 |
+| `data/logs/` | Router 日志 | 启动或推理失败时排查 |
+| `data/runtime/` | 进程状态、目录锁和生成的模型配置 | 管理本次运行的 Router |
+
+发布 ZIP 和打包用的 `package/` 属于开发产物。本地保留时放在项目的 `artifacts/releases/<版本>/`，与 `dist/` 分开。下载便携版的用户只需解压 ZIP。
+
+**从零重测**：先在原数据路径运行 `stop` 并退出菜单。要保留旧模型和密钥，可以把整个 `data/` 移到运行目录之外；确认都不需要时，也可直接删除它。保留 EXE，再运行 `setup`，程序会创建新的数据目录并重新下载引擎。设置过 `LLAMACTL_DATA` 或使用过 `--data` 时，请确认测试使用的是空数据目录。已注册的用户 PATH、显卡驱动和 VC++ 运行库由 Windows 保存。
+
+
 默认的 `data/` 在 EXE 旁，与终端当前目录无关。可用 `llamactl --data 'D:\llama-data' start` 或 `LLAMACTL_DATA` 指向独立的绝对路径，命令行优先。
 
 备份或迁移前先停止 Router，复制 `config/` 和 `models/`。可选复制 `engines/`，也可以在新位置运行 `setup` 重新准备引擎。`config/` 含明文 API Key，请用当前用户专用目录保存数据和备份。升级 CLI 时先停止 Router，再替换 EXE。
