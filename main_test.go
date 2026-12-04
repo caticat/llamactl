@@ -1,0 +1,183 @@
+package main
+
+import (
+	"archive/zip"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+)
+
+func newTestApp(t *testing.T) app {
+	t.Helper()
+	a := app{t.TempDir()}
+	for _, name := range []string{"engines", "models", "config", "cache", "runtime"} {
+		if err := os.Mkdir(a.path(name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return a
+}
+
+func TestImportPreservesOriginal(t *testing.T) {
+	a := newTestApp(t)
+	src := filepath.Join(t.TempDir(), "source.gguf")
+	b := make([]byte, 24)
+	copy(b, []byte("GGUF\x03"))
+	if err := os.WriteFile(src, b, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.changeModel("import", []string{src, "example"}); err != nil {
+		t.Fatal(err)
+	}
+	preset, err := a.modelPreset()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(preset)
+	if err != nil || !strings.Contains(string(got), "[example]\nmodel = "+filepath.ToSlash(a.modelPath("example"))) {
+		t.Fatalf("unexpected preset %s: %v", got, err)
+	}
+	if err := a.changeModel("import", []string{src, "example"}); err == nil {
+		t.Fatal("duplicate alias accepted")
+	}
+	if err := a.changeModel("uninstall", []string{"example"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = os.ReadFile(src)
+	if err != nil || string(got) != string(b) {
+		t.Fatalf("source changed: %v", err)
+	}
+	if _, err := os.Stat(a.modelPath("example")); !os.IsNotExist(err) {
+		t.Fatalf("model still present: %v", err)
+	}
+}
+
+func TestKeyRotationAndConcurrentLock(t *testing.T) {
+	a := newTestApp(t)
+	path := a.path("runtime", "lock")
+	release, err := lock(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second, err := lock(path); err == nil {
+		second()
+		release()
+		t.Fatal("concurrent lock succeeded")
+	}
+	release()
+	first, err := a.key(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := a.key(false)
+	if err != nil || first != second {
+		t.Fatalf("key was not preserved: %v", err)
+	}
+	third, err := a.key(true)
+	if err != nil || third == first || len(third) != 64 {
+		t.Fatalf("key rotation failed: %v", err)
+	}
+}
+
+func TestStopRejectsReusedPID(t *testing.T) {
+	a := newTestApp(t)
+	h, err := syscall.OpenProcess(0x1000, false, uint32(os.Getpid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	start, err := created(h)
+	syscall.CloseHandle(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := serverState{a.root, uint32(os.Getpid()), start - 1, 8080, "test"}
+	if err := writeJSON(a.statePath(), state); err != nil {
+		t.Fatal(err)
+	}
+	_, owned, err := a.ownedProcess(true)
+	if owned != 0 {
+		syscall.CloseHandle(owned)
+		t.Fatal("reused PID treated as owned")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestResumeRequiresValidRangeAndHash(t *testing.T) {
+	const content = "123456789"
+	sum := sha256.Sum256([]byte(content))
+	for _, tc := range []struct {
+		name, rangeHeader, body string
+		ok                      bool
+	}{
+		{"valid", "bytes 3-8/9", content[3:], true},
+		{"wrong range", "bytes 2-7/9", content[3:], false},
+		{"bad hash", "bytes 3-8/9", "456780", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Range") != "bytes=3-" {
+					t.Error("missing range request")
+				}
+				w.Header().Set("Content-Range", tc.rangeHeader)
+				w.WriteHeader(http.StatusPartialContent)
+				fmt.Fprint(w, tc.body)
+			}))
+			defer server.Close()
+			file := filepath.Join(t.TempDir(), "sample.part")
+			if err := os.WriteFile(file, []byte(content[:3]), 0600); err != nil {
+				t.Fatal(err)
+			}
+			art := artifact{server.URL, hex.EncodeToString(sum[:]), int64(len(content))}
+			if err := art.fetch(file); (err == nil) != tc.ok {
+				t.Fatalf("fetch: %v", err)
+			}
+			if tc.ok {
+				if err := art.verify(file); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func TestZipRejectsTraversal(t *testing.T) {
+	parent := t.TempDir()
+	file, err := os.Create(filepath.Join(parent, "sample.zip"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := zip.NewWriter(file)
+	w, err := archive.Create("../outside")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(w, "outside"); err != nil {
+		t.Fatal(err)
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(parent, "out")
+	if err := os.Mkdir(out, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := extractZip(file.Name(), out); err == nil {
+		t.Fatal("unsafe archive accepted")
+	}
+	if _, err := os.Stat(filepath.Join(parent, "outside")); !os.IsNotExist(err) {
+		t.Fatalf("unsafe file created: %v", err)
+	}
+}

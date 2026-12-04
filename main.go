@@ -1,0 +1,313 @@
+package main
+
+import (
+	"bufio"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+const version = "0.1.0"
+const help = `llamactl [--data ABSOLUTE_PATH] COMMAND
+
+  search QUERY                      Search Hugging Face GGUF repositories
+  list                              Show local model aliases
+  install OWNER/REPO FILE [ALIAS]    Download a public GGUF and register it
+  import FILE [ALIAS]                Copy and register a local GGUF
+  uninstall ALIAS                   Remove a model from this data directory
+  update [--backend cpu|vulkan|cuda] [--tag TAG]
+  rollback                          Select the preceding engine
+  start [--yes] [--port PORT]        Start the original llama.cpp Router
+  stop | restart | status            Manage this data directory's Router
+  register | unregister             Manage current user's PATH
+  key [show|rotate]                  Locate, display or rotate the Router key
+  version                           Show CLI and selected engine versions
+`
+
+type app struct{ root string }
+type settings struct {
+	Engine   string
+	Previous string
+	Port     int
+}
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "llamactl:", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	if len(args) >= 2 && args[0] == "_serve" {
+		return (app{args[1]}).serve()
+	}
+	globals := flag.NewFlagSet("llamactl", flag.ContinueOnError)
+	globals.Usage = func() { fmt.Print(help) }
+	data := globals.String("data", os.Getenv("LLAMACTL_DATA"), "persistent data path")
+	if err := globals.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	args = globals.Args()
+	if len(args) == 0 || args[0] == "help" {
+		fmt.Print(help)
+		return nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if !filepath.IsAbs(exe) {
+		return errors.New("cannot resolve executable path")
+	}
+	if *data == "" {
+		*data = filepath.Join(filepath.Dir(exe), "data")
+	}
+	if !filepath.IsAbs(*data) {
+		return errors.New("data path must be absolute")
+	}
+	a := app{filepath.Clean(*data)}
+	if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") {
+		fmt.Print(help)
+		return nil
+	}
+	command, operands := args[0], args[1:]
+	switch command {
+	case "search":
+		if len(operands) != 1 {
+			return errors.New("usage: search QUERY")
+		}
+		return search(operands[0])
+	case "register", "unregister":
+		if len(operands) != 0 {
+			return errors.New("unexpected arguments")
+		}
+		return userPath(filepath.Dir(exe), command == "register")
+	case "version":
+		if len(operands) != 0 {
+			return errors.New("unexpected arguments")
+		}
+		s, err := a.settings()
+		if err != nil {
+			return err
+		}
+		fmt.Println("llamactl", version)
+		if s.Engine != "" {
+			fmt.Println("llama.cpp", s.Engine)
+		}
+		return nil
+	}
+	switch command {
+	case "list", "rollback", "stop", "status":
+		if len(operands) != 0 {
+			return errors.New("unexpected arguments")
+		}
+	case "uninstall":
+		if len(operands) != 1 {
+			return errors.New("usage: uninstall ALIAS")
+		}
+	case "import":
+		if len(operands) < 1 || len(operands) > 2 {
+			return errors.New("usage: import FILE [ALIAS]")
+		}
+	case "install":
+		if len(operands) < 2 || len(operands) > 3 {
+			return errors.New("usage: install OWNER/REPO FILE [ALIAS]")
+		}
+	case "key":
+		if len(operands) > 1 || (len(operands) == 1 && operands[0] != "show" && operands[0] != "rotate") {
+			return errors.New("usage: key [show|rotate]")
+		}
+	case "start", "restart", "update":
+	default:
+		return fmt.Errorf("unknown command %q; see llamactl --help", command)
+	}
+	for _, dir := range []string{"engines", "models", "config", "cache", "logs", "runtime"} {
+		if err := os.MkdirAll(a.path(dir), 0700); err != nil {
+			return err
+		}
+	}
+	unlock, err := lock(a.path("runtime", "lock"))
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	switch command {
+	case "list":
+		return a.list()
+	case "install", "import", "uninstall":
+		if err := a.requireStopped(); err != nil {
+			return err
+		}
+		return a.changeModel(command, operands)
+	case "update":
+		f := flag.NewFlagSet(command, flag.ContinueOnError)
+		backend := f.String("backend", "", "cpu, vulkan or cuda (defaults to selected backend or cpu)")
+		tag := f.String("tag", "", "explicit release tag")
+		if err := parse(f, operands); err != nil {
+			return err
+		}
+		return a.update(*backend, *tag)
+	case "rollback":
+		s, err := a.settings()
+		if err != nil {
+			return err
+		}
+		if s.Previous == "" {
+			return errors.New("no preceding engine")
+		}
+		if _, err := a.engine(s.Previous); err != nil {
+			return err
+		}
+		s.Engine, s.Previous = s.Previous, s.Engine
+		return writeJSON(a.path("config", "settings.json"), s)
+	case "start", "restart":
+		f := flag.NewFlagSet(command, flag.ContinueOnError)
+		yes := f.Bool("yes", false, "install the CPU engine if missing")
+		port := f.Int("port", 0, "loopback port")
+		if err := parse(f, operands); err != nil {
+			return err
+		}
+		if *port < 0 || *port > 65535 {
+			return errors.New("invalid port")
+		}
+		if command == "restart" {
+			if err := a.stop(); err != nil {
+				return err
+			}
+		}
+		return a.start(exe, *port, *yes)
+	case "stop":
+		return a.stop()
+	case "status":
+		return a.status()
+	case "key":
+		return a.keyCommand(operands)
+	}
+	panic("unhandled command")
+}
+
+func parse(f *flag.FlagSet, args []string) error {
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+	if f.NArg() != 0 {
+		return errors.New("unexpected positional arguments")
+	}
+	return nil
+}
+
+func (a app) path(parts ...string) string {
+	return filepath.Join(append([]string{a.root}, parts...)...)
+}
+
+func (a app) settings() (settings, error) {
+	s := settings{Port: 8080}
+	err := readJSON(a.path("config", "settings.json"), &s)
+	if errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
+	if err == nil && (s.Port < 1 || s.Port > 65535) {
+		err = errors.New("invalid configured port")
+	}
+	return s, err
+}
+
+func readJSON(path string, dst any) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, dst)
+}
+
+func writeJSON(path string, value any) error {
+	b, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return err
+	}
+	return atomicFile(path, func(w io.Writer) error { _, err := w.Write(append(b, '\n')); return err })
+}
+
+func atomicFile(path string, write func(io.Writer) error) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".llamactl-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	err = write(tmp)
+	if err == nil {
+		err = tmp.Sync()
+	}
+	err = errors.Join(err, tmp.Close())
+	if err != nil {
+		return err
+	}
+	return replaceFile(tmp.Name(), path)
+}
+
+func (a app) key(rotate bool) (string, error) {
+	path := a.path("config", "server.key")
+	if !rotate {
+		b, err := os.ReadFile(path)
+		if err == nil {
+			key := strings.TrimSpace(string(b))
+			decoded, decodeErr := hex.DecodeString(key)
+			if decodeErr != nil || len(decoded) != 32 {
+				return "", errors.New("invalid server.key; use key rotate")
+			}
+			return key, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+	}
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	key := hex.EncodeToString(b)
+	return key, atomicFile(path, func(w io.Writer) error { _, err := fmt.Fprintln(w, key); return err })
+}
+
+func (a app) keyCommand(args []string) error {
+	mode := ""
+	if len(args) > 0 {
+		mode = args[0]
+	}
+	if mode == "rotate" {
+		if err := a.requireStopped(); err != nil {
+			return err
+		}
+	}
+	key, err := a.key(mode == "rotate")
+	if err != nil {
+		return err
+	}
+	if mode == "show" {
+		fmt.Println(key)
+	} else {
+		fmt.Println(a.path("config", "server.key"))
+	}
+	return nil
+}
+
+func confirm(prompt string) bool {
+	fmt.Fprint(os.Stderr, prompt+" [y/N] ")
+	line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	answer := strings.TrimSpace(line)
+	return strings.EqualFold(answer, "y") || strings.EqualFold(answer, "yes")
+}
+
+func endpoint(port int) string { return "http://127.0.0.1:" + strconv.Itoa(port) }

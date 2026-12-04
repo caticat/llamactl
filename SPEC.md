@@ -1,0 +1,31 @@
+# llamactl 0.1 规格
+
+## 运行结构
+
+```text
+deployment/
+  llamactl.exe
+  data/
+    engines/    官方引擎，<tag>-<backend> 分版本
+    models/     已注册的 GGUF 副本
+    config/     settings.json、models.json、server.key
+    cache/      可续传下载、导入暂存和隔离的上游缓存
+    logs/       server.log
+    runtime/    目录锁、Router 状态和生成的临时模型 preset
+```
+
+源代码和部署数据分开，编译到 `dist/`。EXE 旁 `data/` 是默认数据入口，也支持在其他盘独立存放。配置和模型备份需要一起复制。配置文件通过同目录暂存、同步和 Windows 替换操作写入。模型注册先写元数据再发布完整文件，中断后的缺失条目对 Router 和 list 不可见。配置中保存相对身份，模型路径在每次启动时由当前数据目录生成。
+
+## 引擎与服务
+
+引擎更新读取 ggml-org/llama.cpp 官方 GitHub Releases，选择最近发布且包含所需 Windows x64 资产的构建，可显式指定 tag。稳定版可能仅提供指向构建的索引。CPU 为首次安装默认项，Vulkan 或 CUDA 由用户显式选择，后续默认沿用已选择的后端。校验成功后解压到独立暂存目录，检查原版服务端参数并切换版本指针。旧引擎留在磁盘，通过 rollback 切回之前的选择。更新和回滚后重启才能切换运行实例。
+
+Router 以 `--models-preset`、`--models-max 1`、`--fit on` 和 `--offline` 启动。模型切换由上游实现。GPU 内存适配由引擎使用后端运行时设备内存数据，CLI 不根据显卡型号推断 VRAM。Router 监听 `127.0.0.1`，启动检查原生健康和模型接口。密钥由系统随机源生成 32 字节，以十六进制写入密钥文件，交给原生密钥文件选项。停止由 Windows Job Object 结束当前监督进程的 Router 树。PID 和创建时间在同一进程句柄上验证，运行记录绑定当前数据目录。
+
+## 下载与支持范围
+
+下载以 SHA-256 为暂存文件身份，使用 HTTP Range 续传并核对 Content-Range、完整长度和 SHA-256。远程模型固定到 Hugging Face 提供的提交 SHA，校验值来自仓库的 LFS 元数据。导入验证 GGUF 文件头，具体模型兼容性由 llama.cpp 加载时校验。当前支持公开仓库中的单文件小端 GGUF v2/v3 和本地同格式文件，暂未覆盖分片、独立多模态投影文件和需要认证的仓库。模型文件列表可通过 search 返回的仓库链接查看。
+
+注册 PATH 使用当前用户配置，供新启动的终端使用。卸载只操作当前数据目录注册的副本。部署迁移不接管旧服务，也不删除原文件。CLI 未实现 Windows 服务或开机自启。GPU 后端实际可用性取决于驱动和官方发布包。
+
+首次联调基线为官方构建 [b12974](https://github.com/ggml-org/llama.cpp/releases/tag/b12974)。上游参数和 API 见 [llama.cpp Server](https://github.com/ggml-org/llama.cpp/blob/b12974/tools/server/README.md)。本项目采用 MIT 许可证。
