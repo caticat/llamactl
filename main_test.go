@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func newTestApp(t *testing.T) app {
@@ -228,5 +229,29 @@ func TestReplaceFileOverwritesExistingBackup(t *testing.T) {
 	got, err := os.ReadFile(dst)
 	if err != nil || string(got) != "v2" {
 		t.Fatalf("unexpected dst content %q: %v", got, err)
+	}
+}
+
+func TestRenameDirWithRetryRecoversAfterTransientLock(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "staging")
+	dst := filepath.Join(dir, "final")
+	if err := os.Mkdir(src, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// Hold a file inside src open briefly to trigger Windows ERROR_ACCESS_DENIED on directory rename.
+	f, err := os.Create(filepath.Join(src, "locked.dll"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(150 * time.Millisecond)
+		_ = f.Close()
+	}()
+	if err := renameDirWithRetry(src, dst); err != nil {
+		t.Fatalf("renameDirWithRetry failed after transient lock: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "locked.dll")); err != nil {
+		t.Fatalf("moved file missing: %v", err)
 	}
 }

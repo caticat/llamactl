@@ -160,6 +160,7 @@ func (a app) installEngine(id string, assets []releaseAsset) error {
 	if err := fetchPackages(downloads); err != nil {
 		return err
 	}
+	fmt.Println("Extracting engine...")
 	for _, pkg := range downloads {
 		if err := extractZip(pkg.path, staging); err != nil {
 			return err
@@ -203,10 +204,17 @@ func (a app) installEngine(id string, assets []releaseAsset) error {
 			}
 		}
 	}
+	fmt.Println("Verifying engine...")
 	if err := probeEngine(binary); err != nil {
 		return err
 	}
-	if err := os.Rename(binDir, a.path("engines", id)); err != nil {
+	dst := a.path("engines", id)
+	if _, err := os.Lstat(dst); err == nil {
+		if err := os.RemoveAll(dst); err != nil {
+			return err
+		}
+	}
+	if err := renameDirWithRetry(binDir, dst); err != nil {
 		return err
 	}
 	for _, pkg := range downloads {

@@ -21,6 +21,30 @@ var createJobObject = kernel.NewProc("CreateJobObjectW")
 var setJobInformation = kernel.NewProc("SetInformationJobObject")
 var assignProcessToJob = kernel.NewProc("AssignProcessToJobObject")
 
+func isTransientWindowsLock(err error) bool {
+	return errors.Is(err, os.ErrPermission) ||
+		errors.Is(err, syscall.Errno(5)) || // ERROR_ACCESS_DENIED
+		errors.Is(err, syscall.Errno(32)) // ERROR_SHARING_VIOLATION
+}
+
+func renameDirWithRetry(src, dst string) error {
+	var err error
+	delay := 100 * time.Millisecond
+	for attempt := range 15 {
+		err = os.Rename(src, dst)
+		if err == nil || !isTransientWindowsLock(err) {
+			return err
+		}
+		if attempt < 14 {
+			time.Sleep(delay)
+			if delay < 500*time.Millisecond {
+				delay += 100 * time.Millisecond
+			}
+		}
+	}
+	return err
+}
+
 func replaceFile(src, dst string) error {
 	from, err := syscall.UTF16PtrFromString(src)
 	if err != nil {
@@ -30,9 +54,19 @@ func replaceFile(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	ok, _, err := moveFileEx.Call(uintptr(unsafe.Pointer(from)), uintptr(unsafe.Pointer(to)), 0x1|0x8)
-	if ok == 0 {
-		return err
+	delay := 100 * time.Millisecond
+	for attempt := range 10 {
+		ok, _, callErr := moveFileEx.Call(uintptr(unsafe.Pointer(from)), uintptr(unsafe.Pointer(to)), 0x1|0x8)
+		if ok != 0 {
+			return nil
+		}
+		if !isTransientWindowsLock(callErr) || attempt == 9 {
+			return callErr
+		}
+		time.Sleep(delay)
+		if delay < 500*time.Millisecond {
+			delay += 100 * time.Millisecond
+		}
 	}
 	return nil
 }
