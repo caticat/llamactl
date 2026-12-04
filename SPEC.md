@@ -20,7 +20,7 @@ deployment/
 
 setup 使用内置校验值下载验证过的官方构建 b12974，直接下载上游资产，不依赖 GitHub API 配额。已选且可用的同后端引擎会复用。GPU setup 验证所选引擎能枚举 GPU，再切换所选版本。unsetup 先停止当前数据目录的 Router，清除引擎选择并移除 engines/、cache/engines/ 和 cache/cuda/。保留模型和模型下载进度、配置、端口、密钥及日志。旧版把下载暂存混在根缓存，unsetup 仅删除能用内置引擎校验值识别的旧暂存文件。install 只安装模型。默认模式下，管理器创建的引擎、模型、设置、日志和缓存均在 EXE 旁的 data/ 内，显卡驱动及 VC++ 系统运行库由用户维护。
 
-引擎更新读取 ggml-org/llama.cpp 官方 GitHub Releases，选择最近发布且包含所需 Windows x64 资产的构建，可显式指定 tag。稳定版可能仅提供指向构建的索引。交互首次安装检测到 NVIDIA 驱动时推荐 CUDA，其余情况以及非交互首次安装默认 CPU，Vulkan 或 CUDA 由用户显式选择，后续默认沿用已选择的后端。校验成功后解压到独立暂存目录，检查原版服务端参数并切换版本指针。旧引擎留在磁盘，通过 rollback 切回之前的选择。更新和回滚后重启才能切换运行实例。
+引擎更新读取 ggml-org/llama.cpp 官方 GitHub Releases，选择最近发布且包含所需 Windows x64 资产的构建，可显式指定 tag。稳定版可能仅提供指向构建的索引。交互首次安装检测到 NVIDIA 驱动时推荐 CUDA，其余情况以及非交互首次安装默认 CPU，Vulkan 或 CUDA 由用户显式选择，update 沿用已选择的后端，重新运行 setup 可以切换后端。校验成功后解压到独立暂存目录，检查原版服务端参数并切换版本指针。旧引擎留在磁盘，通过 rollback 切回之前的选择。更新和回滚后重启才能切换运行实例。
 
 Router 以 `--models-preset`、`--models-max 1`、`--fit on` 和 `--offline` 启动。模型切换由上游实现。GPU 内存适配由引擎使用后端运行时设备内存数据，CLI 不根据显卡型号推断 VRAM。Router 监听 `127.0.0.1`，启动检查原生健康和模型接口。密钥由系统随机源生成 32 字节，以十六进制写入密钥文件，交给原生密钥文件选项。停止由 Windows Job Object 结束当前监督进程的 Router 树。PID 和创建时间在同一进程句柄上验证，运行记录绑定当前数据目录。
 

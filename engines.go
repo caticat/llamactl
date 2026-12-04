@@ -66,7 +66,7 @@ func (a app) engine(id string) (string, error) {
 	return path, nil
 }
 
-func (a app) update(backend, tag string) error {
+func (a app) update(tag string) error {
 	if runtime.GOARCH != "amd64" {
 		return errors.New("managed engine packages require Windows x64")
 	}
@@ -74,7 +74,7 @@ func (a app) update(backend, tag string) error {
 	if err != nil {
 		return err
 	}
-	backend, err = backendPackage(backend, s.Engine)
+	backend, err := backendPackage("", s.Engine)
 	if err != nil {
 		return err
 	}

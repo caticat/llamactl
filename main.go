@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-var version = "0.4.4"
+var version = "0.4.5"
 
 const help = `llamactl [--data ABSOLUTE_PATH] COMMAND
 
@@ -38,7 +38,7 @@ Run the Router
   key [path|show|rotate]                         Locate, display or rotate the Router key
 
 Update and maintain
-  update [--backend cpu|vulkan|cuda] [--tag TAG]  Update llama.cpp for the chosen backend
+  update [--tag TAG]                             Update llama.cpp for the current backend
   self-update                                    Update llamactl from GitHub Releases
   rollback                                       Select the preceding llama.cpp engine
   version                                        Show CLI and engine versions
@@ -239,12 +239,14 @@ func (a app) dispatch(exe string, m *menu, args []string) error {
 		return a.selfUpdate(exe)
 	case "update":
 		f := flag.NewFlagSet(command, flag.ContinueOnError)
-		backend := f.String("backend", "", "cpu, vulkan or cuda (defaults to selected backend or cpu)")
+		f.Func("backend", "use setup to switch backends", func(string) error {
+			return errors.New("run llamactl setup to switch backends")
+		})
 		tag := f.String("tag", "", "explicit release tag")
 		if err := parse(f, operands); err != nil {
 			return err
 		}
-		return a.update(*backend, *tag)
+		return a.update(*tag)
 	case "rollback":
 		s, err := a.settings()
 		if err != nil {

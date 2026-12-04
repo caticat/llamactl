@@ -41,7 +41,7 @@ Windows 11 x64 的 llama.cpp 管理器。使用原版 llama.cpp Router，客户�
 
 - 开始使用时运行 `start`，用完运行 `stop`。可以用 `status` 查询状态。退出命令菜单后，后台 Router 继续运行。
 - 加装、导入或删除模型时，按 `stop` → `install` / `import` / `uninstall` → `start` 操作。客户端在请求里使用模型别名，由 Router 自动切换模型。
-- 直接输入 `update` 更新当前后端的 llama.cpp，无需参数，需要切回上一版本时用 `rollback`。运行中的 Router 需 `restart` 才会使用新选择的引擎。
+- 想换 CPU、Vulkan 或 CUDA 时重新运行 `setup` 选择。直接输入 `update` 更新当前后端的 llama.cpp，无需参数，需要切回上一版本时用 `rollback`。运行中的 Router 需 `restart` 才会使用新选择的引擎。
 
 ## 卸载与彻底删除
 
@@ -87,14 +87,14 @@ Windows 11 x64 的 llama.cpp 管理器。使用原版 llama.cpp Router，客户�
 | install | OWNER/REPO 是 Hugging Face 仓库，FILE 是仓库里的 GGUF 路径，ALIAS 是可选的本地模型名。 |
 | import / uninstall | import 的 FILE 是本地 GGUF 路径，可选 ALIAS。uninstall 的 ALIAS 是 list 显示的模型名。 |
 | setup | --backend 可直接选择 cpu、vulkan 或 cuda，省略时用终端菜单。 |
-| update | 省略参数即可更新当前后端，首次没有后端时使用 CPU。--backend 用于改选后端，--tag 用于指定 llama.cpp 发布标签，例如 b12974。 |
+| update | 省略参数即可更新当前后端，首次没有后端时使用 CPU。--tag 用于指定当前后端的 llama.cpp 发布标签，例如 b12974。切换后端请重新运行 setup。 |
 | start / restart | --port PORT 指定本机监听端口，默认沿用设置，新安装默认 8080。--yes 在未安装引擎时直接准备 CPU 引擎。 |
 | unsetup | --yes 跳过卸下引擎的确认。 |
 | key | path 显示密钥文件路径，show 显示密钥，rotate 替换密钥。具体操作见下文。 |
 
 ## 更新哪些组件
 
-llama.cpp 是本项目的推理引擎。这里的后端指 llama.cpp 执行推理的方式。直接运行 update 会沿用当前的 CPU、Vulkan 或 CUDA。运行 update --backend cuda 会下载或复用 CUDA 版 llama.cpp 并把它选为下次启动的引擎。正在运行的 Router 可用 restart 切换。
+llama.cpp 是本项目的推理引擎。这里的后端指 llama.cpp 执行推理的方式。直接运行 update 会沿用当前的 CPU、Vulkan 或 CUDA。要换运行方式，重新运行 setup 并选择 CPU、Vulkan 或 CUDA。setup 会复用所选后端的已有引擎，或准备该后端的引擎。正在运行的 Router 可用 restart 切换。
 
 | 组件 | 更新方式 |
 | --- | --- |
