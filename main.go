@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-var version = "0.4.5"
+var version = "0.4.6"
 
 const help = `llamactl [--data ABSOLUTE_PATH] COMMAND
 
@@ -32,7 +32,7 @@ Set up and add models
 
 Run the Router
   start [--yes] [--port PORT]                    Start the Router
-  status                                         Show Router status
+  status                                         Show Router status and backend
   stop                                           Stop the Router
   restart [--yes] [--port PORT]                  Restart the Router
   key [path|show|rotate]                         Locate, display or rotate the Router key

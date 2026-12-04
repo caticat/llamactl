@@ -65,7 +65,7 @@ Windows 11 x64 的 llama.cpp 管理器。使用原版 llama.cpp Router，客户�
 | | `search` | 搜索 Hugging Face GGUF 仓库。 |
 | | `install` / `import` | 下载模型，或复制现有 GGUF，并注册模型别名。 |
 | | `list` | 查看本地模型及别名。 |
-| 启停与连接 | `start` / `status` / `stop` / `restart` | 启动、检查、停止或重启 Router。 |
+| 启停与连接 | `start` / `status` / `stop` / `restart` | 启动、检查、停止或重启 Router。status 显示选中的后端，Router 运行时也显示正在使用的后端。 |
 | | `key` | 查看 API Key、文件位置或更换密钥。 |
 | 更新与维护 | `update` | 更新 llama.cpp。日常直接运行，沿用当前后端。 |
 | | `self-update` | 先停止 Router，再用本命令从 GitHub 更新 llamactl 本身。 |

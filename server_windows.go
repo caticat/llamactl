@@ -178,11 +178,23 @@ func (a app) status() error {
 	if err != nil {
 		return err
 	}
+	if h != 0 {
+		defer syscall.CloseHandle(h)
+	}
+	settings, err := a.settings()
+	if err != nil {
+		return err
+	}
 	if h == 0 {
 		success("Stopped")
+		fmt.Println("Selected backend:", selectedBackend(settings.Engine))
 		return nil
 	}
-	defer syscall.CloseHandle(h)
+	fmt.Println("Running backend:", selectedBackend(state.Engine))
+	fmt.Println("Selected backend:", selectedBackend(settings.Engine))
+	if state.Engine != settings.Engine && settings.Engine != "" {
+		fmt.Println("Run restart to use the selected engine.")
+	}
 	if !a.ready(state.Port) {
 		return fmt.Errorf("Router PID %d is running but not ready; see logs", state.PID)
 	}
