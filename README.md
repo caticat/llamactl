@@ -4,8 +4,23 @@ Windows 11 x64 的 llama.cpp 管理器。使用原版 llama.cpp Router，客户�
 
 ## 一台新机器怎么用
 
-1. 从 [GitHub Releases](https://github.com/caticat/llamactl/releases/latest) 下载 Windows x64 ZIP，解压到准备长期存放的位置，在该目录打开 PowerShell。预编译的 EXE 无需 Go、Python 或 Git。首次下载引擎和模型需要联网。若缺少 [Microsoft Visual C++ x64 运行库](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist)，请安装一次。Vulkan 和 CUDA 还需要兼容的显卡驱动。
-2. 运行 `.\llamactl.exe` 打开编号菜单，依次选 `setup`、`recommend`（可选）、`install`、`start`。每次操作后返回主菜单，输入 `0` 可退出菜单。也可以在同一个 PowerShell 窗口逐条运行：
+### 1. 检查并安装系统依赖
+
+**Visual C++ x64 运行库（所有后端）**
+
+1. 打开 **设置 → 应用 → 已安装的应用**，搜索 `Microsoft Visual C++`。已有 v14 系列的 **x64** Redistributable 且 `setup` 能正常运行，可以跳过安装。
+2. 缺少时，下载并运行 [Microsoft 官方 x64 安装程序](https://aka.ms/vc14/vc_redist.x64.exe)。接受许可条款，点击 **安装**，按提示授权。完成后关闭安装程序，若提示重启则先重启。只有 x86 版本时仍需安装 x64。若 `setup` 报缺少 `MSVCP140.dll` 或 `VCRUNTIME140.dll`，安装或修复 x64 运行库后再试。[Microsoft 版本和下载说明](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist)
+
+**显卡驱动（仅 Vulkan / CUDA）**
+
+1. 打开 **设备管理器 → 显示适配器**，确认显卡型号。CUDA 选 NVIDIA 显卡，Vulkan 需要该显卡及驱动支持 Vulkan。仅使用 CPU 时跳过本节。[Microsoft 查看显卡型号的步骤](https://support.microsoft.com/en-us/windows/hardware/display-graphics/troubleshoot-external-monitor-connections-in-windows)
+2. 驱动已安装且兼容时可以直接使用。如果只显示 **Microsoft 基本显示适配器**，或 `setup` 提示找不到兼容的 GPU，请按笔记本或整机型号到电脑厂商支持页下载驱动，或按显卡型号和 Windows 11 x64 到显卡厂商下载。运行安装程序，按提示完成，要求重启时先重启。[NVIDIA 驱动](https://www.nvidia.com/en-us/drivers/) · [AMD 驱动](https://www.amd.com/en/support/download/drivers.html) · [Intel 驱动](https://www.intel.com/content/www/us/en/download-center/home.html)
+3. 回到 `setup`，重新选择 Vulkan 或 CUDA。显示 `Engine ready` 后即可继续。CUDA 后端的配套 DLL 由 llamactl 下载，无需另装完整的 CUDA Toolkit。
+
+### 2. 解压并运行 llamactl
+
+1. 从 [GitHub Releases](https://github.com/caticat/llamactl/releases/latest) 下载 Windows x64 ZIP，在资源管理器中右键 ZIP，选择 **全部解压缩**。把解压后的文件夹放在准备长期存放的位置，在含 `.llamactl.exe` 的目录打开 PowerShell。预编译的 EXE 无需 Go、Python 或 Git。首次下载引擎和模型需要联网。
+2. 运行 `.llamactl.exe` 打开编号菜单，依次选 `setup`、`recommend`（可选）、`install`、`start`。每次操作后返回主菜单，输入 `0` 可退出菜单。也可以在同一个 PowerShell 窗口逐条运行：
 
 ```powershell
 .\llamactl.exe setup
