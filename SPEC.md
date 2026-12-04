@@ -1,4 +1,4 @@
-# llamactl 0.1 规格
+# llamactl 0.2 规格
 
 ## 运行结构
 
@@ -24,8 +24,14 @@ Router 以 `--models-preset`、`--models-max 1`、`--fit on` 和 `--offline` 启
 
 ## 下载与支持范围
 
-下载以 SHA-256 为暂存文件身份，使用 HTTP Range 续传并核对 Content-Range、完整长度和 SHA-256。远程模型固定到 Hugging Face 提供的提交 SHA，校验值来自仓库的 LFS 元数据。导入验证 GGUF 文件头，具体模型兼容性由 llama.cpp 加载时校验。当前支持公开仓库中的单文件小端 GGUF v2/v3 和本地同格式文件，暂未覆盖分片、独立多模态投影文件和需要认证的仓库。模型文件列表可通过 search 返回的仓库链接查看。
+下载以 SHA-256 为暂存文件身份，使用 HTTP Range 续传并核对 Content-Range、完整长度和 SHA-256。远程模型固定到 Hugging Face 提供的提交 SHA，校验值来自仓库的 LFS 元数据。导入验证 GGUF 文件头，具体模型兼容性由 llama.cpp 加载时校验。当前支持公开仓库中的单文件小端 GGUF v2/v3 和本地同格式文件，暂未覆盖分片、独立多模态投影文件和需要认证的仓库。模型文件列表可通过 search --urls 返回的仓库链接查看。
 
 注册 PATH 使用当前用户配置，供新启动的终端使用。卸载只操作当前数据目录注册的副本。部署迁移不接管旧服务，也不删除原文件。CLI 未实现 Windows 服务或开机自启。GPU 后端实际可用性取决于驱动和官方发布包。
 
 首次联调基线为官方构建 [b12974](https://github.com/ggml-org/llama.cpp/releases/tag/b12974)。上游参数和 API 见 [llama.cpp Server](https://github.com/ggml-org/llama.cpp/blob/b12974/tools/server/README.md)。本项目采用 MIT 许可证。
+
+## 模型推荐
+
+模型目录以 recommendations.json 纳入版本管理和可执行文件，当前收录官方 Qwen3 单文件文本 GGUF。目录记录仓库、文件和 Hugging Face 文件大小。维护者更新目录并递增 revision，用户可用 recommend --refresh 从项目 main 分支获取、校验并缓存新目录。刷新失败时原缓存保留。推荐本身只使用本机显存与内存，目录刷新不上传硬件信息，也不下载模型。
+
+显存优先读取所选 GPU 引擎的 --list-devices，NVIDIA 机器可用 nvidia-smi 作为后备。多卡以可用显存最多的单张卡为准。内存使用 Windows 报告的可用物理内存。大小估算按 GGUF 文件字节数的 125% 向上取整，GPU 额外预留 1 GiB，CPU 额外预留 2 GiB。每组按体积显示最多三个落在预算内的候选。这个估算不包含逐模型基准测试，实际上下文、KV 缓存、运行数据和驱动会改变内存用量，加载时仍由 llama.cpp 的 --fit 决定。显卡驱动由用户维护，随引擎分发的 CUDA DLL 放在该引擎目录。

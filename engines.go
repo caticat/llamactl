@@ -126,7 +126,7 @@ func (a app) update(backend, tag string) error {
 				return err
 			}
 		}
-		fmt.Println("Selected", id, "(restart a running Router to use it)")
+		success("Selected " + id + " (restart a running Router to use it)")
 		return nil
 	}
 	return errors.New("no matching official Windows x64 release assets found")

@@ -1,0 +1,175 @@
+package main
+
+import (
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+)
+
+//go:embed recommendations.json
+var bundledRecommendations []byte
+
+const catalogURL = "https://raw.githubusercontent.com/caticat/llamactl/main/recommendations.json"
+const mib = 1 << 20
+
+type modelCandidate struct {
+	Repo  string `json:"repo"`
+	File  string `json:"file"`
+	Bytes uint64 `json:"bytes"`
+}
+
+type modelCatalog struct {
+	Schema   int              `json:"schema"`
+	Revision int              `json:"revision"`
+	Models   []modelCandidate `json:"models"`
+}
+
+func (catalog modelCatalog) validate() error {
+	if catalog.Schema != 1 || catalog.Revision < 1 || len(catalog.Models) == 0 || len(catalog.Models) > 100 {
+		return errors.New("unsupported or invalid recommendation catalog")
+	}
+	seen := make(map[string]bool)
+	for _, model := range catalog.Models {
+		id := strings.ToLower(model.Repo + "/" + model.File)
+		if !repoPattern.MatchString(model.Repo) || !versionName.MatchString(model.File) ||
+			validateFilename(model.File) != nil || model.Bytes < 1 || model.Bytes > 1<<40 || seen[id] {
+			return errors.New("invalid or duplicate recommendation catalog entry")
+		}
+		seen[id] = true
+	}
+	return nil
+}
+
+func (a app) catalog(refresh bool) (modelCatalog, error) {
+	var builtIn modelCatalog
+	if err := json.Unmarshal(bundledRecommendations, &builtIn); err != nil {
+		return modelCatalog{}, err
+	}
+	if err := builtIn.validate(); err != nil {
+		return modelCatalog{}, err
+	}
+	path := a.path("cache", "recommendations.json")
+	var cached modelCatalog
+	err := readJSON(path, &cached)
+	if err == nil {
+		err = cached.validate()
+	}
+	if err == nil && cached.Revision >= builtIn.Revision {
+		builtIn = cached
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		warning("Using bundled recommendations because the cached catalog could not be read.")
+	}
+
+	if !refresh {
+		return builtIn, nil
+	}
+	var remote modelCatalog
+	if err := getJSON(catalogURL, &remote); err != nil {
+		return modelCatalog{}, fmt.Errorf("catalog refresh failed: %w", err)
+	}
+	if err := remote.validate(); err != nil {
+		return modelCatalog{}, err
+	}
+	if remote.Revision < builtIn.Revision {
+		return modelCatalog{}, errors.New("remote recommendation catalog is older than the current catalog")
+	}
+	if err := os.MkdirAll(a.path("cache"), 0700); err != nil {
+		return modelCatalog{}, err
+	}
+	if err := writeJSON(path, remote); err != nil {
+		return modelCatalog{}, err
+	}
+	success(fmt.Sprintf("Updated recommendation catalog (revision %d)", remote.Revision))
+	return remote, nil
+}
+
+type estimatedFit struct {
+	model   modelCandidate
+	needMiB uint64
+}
+
+func estimates(models []modelCandidate, free, reserve uint64) []estimatedFit {
+	var matches []estimatedFit
+	for _, model := range models {
+		// Add 25% to on-disk size, round up, then reserve room for runtime memory.
+		need := ((model.Bytes*5 + 4*mib - 1) / (4 * mib)) + reserve
+		if need <= free {
+			matches = append(matches, estimatedFit{model, need})
+		}
+	}
+	sort.SliceStable(matches, func(i, j int) bool { return matches[i].needMiB > matches[j].needMiB })
+	if len(matches) > 3 {
+		matches = matches[:3]
+	}
+	return matches
+}
+
+func showEstimates(label string, sample memorySample, models []modelCandidate, reserve uint64) {
+	heading(fmt.Sprintf("%s | %.1f GiB free (%s)", label, float64(sample.freeMiB)/1024, sample.source))
+	matches := estimates(models, sample.freeMiB, reserve)
+	if len(matches) == 0 {
+		fmt.Println("  No catalog model fits the current estimate.")
+	}
+	for _, match := range matches {
+		fmt.Printf("  %s | %.1f GiB download, %.1f GiB estimated\n",
+			match.model.File, float64(match.model.Bytes)/(1<<30), float64(match.needMiB)/1024)
+		fmt.Printf("    llamactl install %s %s\n", match.model.Repo, match.model.File)
+	}
+}
+
+func (a app) recommend(args []string) error {
+	f := flag.NewFlagSet("recommend", flag.ContinueOnError)
+	refresh := f.Bool("refresh", false, "refresh the catalog from the public project")
+	cpu := f.Bool("cpu", false, "show only RAM-based options")
+	vram := f.Uint64("vram-mib", 0, "use this explicit GPU memory budget")
+	if err := parse(f, args); err != nil {
+		return err
+	}
+	if *cpu && *vram != 0 {
+		return errors.New("--cpu and --vram-mib are mutually exclusive")
+	}
+	s, err := a.settings()
+	if err != nil {
+		return err
+	}
+	catalog, err := a.catalog(*refresh)
+	if err != nil {
+		return err
+	}
+	heading(fmt.Sprintf("Model recommendations | catalog %d | selected backend: %s", catalog.Revision, selectedBackend(s.Engine)))
+	fmt.Println("Estimates use GGUF size + 25% plus headroom. Context, workload and drivers affect actual fit.")
+	fmt.Println()
+	if !*cpu {
+		gpu := memorySample{"GPU", "manual budget", *vram}
+		if *vram == 0 {
+			var driver string
+			gpu, driver = a.gpuMemory()
+			if driver != "" {
+				fmt.Printf("NVIDIA driver: %s\n", driver)
+			}
+		}
+		if gpu.freeMiB == 0 {
+			warning("GPU memory unavailable. Install a compatible GPU engine or supply --vram-mib for an estimate.")
+		} else {
+			showEstimates(gpu.name, gpu, catalog.Models, 1024)
+			if backend := selectedBackend(s.Engine); backend == "CPU" || backend == "none" {
+				fmt.Println("  GPU use requires a compatible Vulkan or CUDA engine.")
+			}
+		}
+		fmt.Println()
+	}
+	ram := systemRAM()
+	if ram.source == "" {
+		warning("Windows did not report available system RAM.")
+	} else {
+		showEstimates("CPU / RAM", ram, catalog.Models, 2048)
+	}
+	fmt.Println()
+	fmt.Println("Review the model's license before use. Installing a model is a separate command.")
+	return nil
+}

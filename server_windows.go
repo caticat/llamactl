@@ -139,7 +139,7 @@ func (a app) stop() error {
 		err = nil
 	}
 	if err == nil {
-		fmt.Println("Stopped")
+		success("Stopped")
 	}
 	return err
 }
@@ -179,14 +179,15 @@ func (a app) status() error {
 		return err
 	}
 	if h == 0 {
-		fmt.Println("Stopped")
+		success("Stopped")
 		return nil
 	}
 	defer syscall.CloseHandle(h)
 	if !a.ready(state.Port) {
 		return fmt.Errorf("Router PID %d is running but not ready; see logs", state.PID)
 	}
-	fmt.Printf("Ready %s/v1 (%s)\n", endpoint(state.Port), state.Engine)
+	success(fmt.Sprintf("Ready %s/v1 (%s)", endpoint(state.Port), state.Engine))
+	fmt.Println("Routing: automatic | one loaded model at a time")
 	return nil
 }
 
@@ -246,9 +247,9 @@ func (a app) start(exe string, port int, yes bool) error {
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
-	success := false
+	started := false
 	defer func() {
-		if !success {
+		if !started {
 			_ = cmd.Process.Kill()
 			_ = os.Remove(a.statePath())
 		}
@@ -273,8 +274,8 @@ func (a app) start(exe string, port int, yes bool) error {
 			return fmt.Errorf("Router exited: %v; see %s", err, log.Name())
 		case <-time.After(200 * time.Millisecond):
 			if a.ready(s.Port) {
-				success = true
-				fmt.Printf("Ready %s/v1\n", endpoint(s.Port))
+				started = true
+				success(fmt.Sprintf("Ready %s/v1", endpoint(s.Port)))
 				return nil
 			}
 		}

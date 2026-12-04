@@ -15,10 +15,11 @@ import (
 	"strings"
 )
 
-const version = "0.1.0"
+const version = "0.2.0"
 const help = `llamactl [--data ABSOLUTE_PATH] COMMAND
 
-  search QUERY                      Search Hugging Face GGUF repositories
+  search [--limit N] [--urls] QUERY  Search Hugging Face GGUF repositories
+  recommend [--refresh] [--cpu | --vram-mib N]   Suggest models for this PC
   list                              Show local model aliases
   install OWNER/REPO FILE [ALIAS]    Download a public GGUF and register it
   import FILE [ALIAS]                Copy and register a local GGUF
@@ -41,7 +42,7 @@ type settings struct {
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "llamactl:", err)
+		printCommandError(err)
 		os.Exit(1)
 	}
 }
@@ -85,10 +86,9 @@ func run(args []string) error {
 	command, operands := args[0], args[1:]
 	switch command {
 	case "search":
-		if len(operands) != 1 {
-			return errors.New("usage: search QUERY")
-		}
-		return search(operands[0])
+		return search(operands)
+	case "recommend":
+		return a.recommend(operands)
 	case "register", "unregister":
 		if len(operands) != 0 {
 			return errors.New("unexpected arguments")
@@ -98,15 +98,7 @@ func run(args []string) error {
 		if len(operands) != 0 {
 			return errors.New("unexpected arguments")
 		}
-		s, err := a.settings()
-		if err != nil {
-			return err
-		}
-		fmt.Println("llamactl", version)
-		if s.Engine != "" {
-			fmt.Println("llama.cpp", s.Engine)
-		}
-		return nil
+		return a.versions()
 	}
 	switch command {
 	case "list", "rollback", "stop", "status":

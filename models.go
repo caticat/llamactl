@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net/url"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -56,21 +58,45 @@ func validateFilename(name string) error {
 	return nil
 }
 
-func search(query string) error {
-	if strings.TrimSpace(query) == "" {
-		return errors.New("search query is empty")
+func search(args []string) error {
+	f := flag.NewFlagSet("search", flag.ContinueOnError)
+	limit := f.Int("limit", 10, "maximum number of results")
+	urls := f.Bool("urls", false, "show full repository URLs instead of IDs")
+	if err := f.Parse(args); err != nil {
+		return err
 	}
-	q := url.Values{"search": {query}, "filter": {"gguf"}, "limit": {"20"}}
+	query := strings.TrimSpace(strings.Join(f.Args(), " "))
+	if query == "" {
+		return errors.New("usage: search [--limit N] [--urls] QUERY")
+	}
+	if *limit < 1 || *limit > 50 {
+		return errors.New("search limit must be between 1 and 50")
+	}
+	q := url.Values{"search": {query}, "filter": {"gguf"}, "limit": {strconv.Itoa(*limit)}}
 	var models []struct{ ID string }
 	if err := getJSON(hf+"/api/models?"+q.Encode(), &models); err != nil {
 		return err
 	}
-	for _, m := range models {
-		fmt.Printf("%s\t%s/%s\n", m.ID, hf, m.ID)
+	names := make([]string, 0, len(models))
+	for _, model := range models {
+		if repoPattern.MatchString(model.ID) {
+			names = append(names, model.ID)
+		}
 	}
-	if len(models) == 0 {
+	if len(names) == 0 {
 		fmt.Println("No matching GGUF repositories")
+		return nil
 	}
+	heading(fmt.Sprintf("Hugging Face GGUF | %d results", len(names)))
+	width := terminalWidth()
+	for _, name := range names {
+		if *urls {
+			name = hf + "/" + name
+		}
+		printRepository(name, width)
+	}
+	fmt.Println()
+	fmt.Println("For hardware-based suggestions, run llamactl recommend.")
 	return nil
 }
 
@@ -133,6 +159,7 @@ func (a app) list() error {
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	count := 0
 	for _, name := range names {
 		info, err := os.Lstat(a.modelPath(name))
 		if errors.Is(err, os.ErrNotExist) {
@@ -144,7 +171,15 @@ func (a app) list() error {
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("invalid model file for %s", name)
 		}
-		fmt.Printf("%s\t%d MiB\t%s\n", name, info.Size()>>20, m[name].Source)
+		if count == 0 {
+			heading("Local models")
+		}
+		count++
+		fmt.Printf("  %s  (%d MiB)\n", name, info.Size()>>20)
+		fmt.Printf("    %s\n", singleLine(m[name].Source))
+	}
+	if count == 0 {
+		fmt.Println("No local models")
 	}
 	return nil
 }
@@ -247,7 +282,7 @@ func (a app) changeModel(command string, args []string) error {
 	if err := os.Rename(staged, dst); err != nil {
 		return err
 	}
-	fmt.Println("Registered", alias)
+	success("Registered " + alias)
 	return nil
 }
 
