@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-> A clean, portable `llama.cpp` manager for Windows 11 x64 — driving the official `llama.cpp` Router directly so running local LLMs feels as simple as it should be.
+> A clean, portable `llama.cpp` manager for **Windows 11 x64**, **Ubuntu LTS x64**, and **macOS (Apple Silicon & Intel)** — driving the official `llama.cpp` Router directly so running local LLMs feels as simple as it should be.
 
 ## Why llamactl
 
@@ -27,15 +27,24 @@ It is a single portable `llamactl.exe` — no forked inference engine, no backgr
 
 ### 1. Download & Extract
 
-Download the Windows x64 ZIP from [GitHub Releases](https://github.com/caticat/llamactl/releases/latest), right-click and choose **Extract All** to a folder you plan to keep (no Go, Python, or Git required; internet access is needed for initial downloads).
+Download the package for your platform from [GitHub Releases](https://github.com/caticat/llamactl/releases/latest) (no Go, Python, or Git required; internet access is needed for initial downloads):
+
+- **Windows 11 x64**: `llamactl-vX.Y.Z-windows-x64.zip` → Right-click → **Extract All**
+- **Ubuntu LTS x64**: `llamactl-vX.Y.Z-ubuntu-x64.tar.gz` → `tar -xzf llamactl-*-ubuntu-x64.tar.gz && cd llamactl`
+- **macOS (Apple Silicon / Intel)**: `llamactl-vX.Y.Z-macos-arm64.tar.gz` (or `macos-x64`) → `tar -xzf llamactl-*-macos-*.tar.gz && cd llamactl`
 
 ### 2. Run the Interactive Menu
 
-Open PowerShell in the extracted folder and run:
+Open a terminal in the extracted folder and run:
 
-```powershell
-.\llamactl.exe            # English interactive menu (default)
-.\llamactl.exe --lang zh  # Chinese interactive menu
+```bash
+# Windows (PowerShell)
+.\llamactl.exe            # English menu (default)
+.\llamactl.exe --lang zh  # Chinese menu
+
+# Ubuntu LTS / macOS
+./llamactl                # English menu (default)
+./llamactl --lang zh      # Chinese menu
 ```
 
 > Tip: Set `$env:LLAMACTL_LANG = 'zh'` to default to Chinese on every launch.

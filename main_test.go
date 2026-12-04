@@ -1,7 +1,9 @@
 package main
 
 import (
+	"archive/tar"
 	"archive/zip"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -11,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -88,28 +89,57 @@ func TestKeyRotationAndConcurrentLock(t *testing.T) {
 	}
 }
 
-func TestStopRejectsReusedPID(t *testing.T) {
-	a := newTestApp(t)
-	h, err := syscall.OpenProcess(0x1000, false, uint32(os.Getpid()))
+func TestTarGzExtractsAndRejectsTraversal(t *testing.T) {
+	dir := t.TempDir()
+	good := filepath.Join(dir, "good.tar.gz")
+	f, err := os.Create(good)
 	if err != nil {
 		t.Fatal(err)
 	}
-	start, err := created(h)
-	syscall.CloseHandle(h)
+	gz := gzip.NewWriter(f)
+	tw := tar.NewWriter(gz)
+	payload := []byte("hello")
+	if err := tw.WriteHeader(&tar.Header{Name: "llamactl/llamactl", Mode: 0755, Size: int64(len(payload)), Typeflag: tar.TypeReg}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(payload); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "out")
+	if err := os.Mkdir(out, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := extractTarGz(good, out); err != nil {
+		t.Fatalf("extractTarGz failed: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(out, "llamactl", "llamactl"))
+	if err != nil || string(got) != "hello" {
+		t.Fatalf("extracted content = %q, err = %v", got, err)
+	}
+
+	bad := filepath.Join(dir, "bad.tar.gz")
+	f, err = os.Create(bad)
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := serverState{a.root, uint32(os.Getpid()), start - 1, 8080, "test"}
-	if err := writeJSON(a.statePath(), state); err != nil {
-		t.Fatal(err)
-	}
-	_, owned, err := a.ownedProcess(true)
-	if owned != 0 {
-		syscall.CloseHandle(owned)
-		t.Fatal("reused PID treated as owned")
-	}
-	if err != nil {
-		t.Fatal(err)
+	gz = gzip.NewWriter(f)
+	tw = tar.NewWriter(gz)
+	_ = tw.WriteHeader(&tar.Header{Name: "../escape", Mode: 0600, Size: 3, Typeflag: tar.TypeReg})
+	_, _ = tw.Write([]byte("bad"))
+	_ = tw.Close()
+	_ = gz.Close()
+	_ = f.Close()
+	if err := extractTarGz(bad, out); err == nil {
+		t.Fatal("unsafe tar.gz traversal accepted")
 	}
 }
 

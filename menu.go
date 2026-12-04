@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 )
 
 var errCancelled = errors.New("cancelled")
@@ -21,8 +21,7 @@ type menu struct {
 
 func terminalMenu() *menu {
 	for _, file := range []*os.File{os.Stdin, os.Stdout, os.Stderr} {
-		var mode uint32
-		if syscall.GetConsoleMode(syscall.Handle(file.Fd()), &mode) != nil {
+		if !isTerminalFile(file) {
 			return nil
 		}
 	}
@@ -329,6 +328,12 @@ func (m *menu) settingsSubmenu() ([]string, error) {
 }
 
 func (m *menu) backend(a app, title string) (string, error) {
+	if runtime.GOOS == "darwin" {
+		if runtime.GOARCH == "arm64" {
+			return "metal", nil
+		}
+		return "cpu", nil
+	}
 	s, err := a.settings()
 	if err != nil {
 		return "", err

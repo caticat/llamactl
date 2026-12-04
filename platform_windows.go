@@ -1,10 +1,11 @@
+//go:build windows
+
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,6 +21,57 @@ var moveFileEx = kernel.NewProc("MoveFileExW")
 var createJobObject = kernel.NewProc("CreateJobObjectW")
 var setJobInformation = kernel.NewProc("SetInformationJobObject")
 var assignProcessToJob = kernel.NewProc("AssignProcessToJobObject")
+var getConsoleScreenBufferInfo = kernel.NewProc("GetConsoleScreenBufferInfo")
+var setConsoleMode = kernel.NewProc("SetConsoleMode")
+
+func serverBinaryName() string { return "llama-server.exe" }
+func toolName(base string) string {
+	if strings.HasSuffix(strings.ToLower(base), ".exe") {
+		return base
+	}
+	return base + ".exe"
+}
+
+func hideConsoleWindow(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000}
+}
+
+func isTerminalFile(file *os.File) bool {
+	var mode uint32
+	return syscall.GetConsoleMode(syscall.Handle(file.Fd()), &mode) == nil
+}
+
+func enableTerminalColor(file *os.File) bool {
+	handle := syscall.Handle(file.Fd())
+	var mode uint32
+	if syscall.GetConsoleMode(handle, &mode) != nil {
+		return false
+	}
+	const virtualTerminal = 0x0004
+	if mode&virtualTerminal == 0 {
+		ok, _, _ := setConsoleMode.Call(uintptr(handle), uintptr(mode|virtualTerminal))
+		if ok == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+type consoleInfo struct {
+	Size, Cursor             struct{ X, Y int16 }
+	Attributes               uint16
+	Left, Top, Right, Bottom int16
+	Maximum                  struct{ X, Y int16 }
+}
+
+func terminalWidth() int {
+	var info consoleInfo
+	ok, _, _ := getConsoleScreenBufferInfo.Call(os.Stdout.Fd(), uintptr(unsafe.Pointer(&info)))
+	if ok == 0 {
+		return 0
+	}
+	return int(info.Right) - int(info.Left) + 1
+}
 
 func isTransientWindowsLock(err error) bool {
 	return errors.Is(err, os.ErrPermission) ||
@@ -83,21 +135,11 @@ func lock(path string) (func(), error) {
 	return func() { _ = syscall.CloseHandle(h) }, nil
 }
 
-type serverState struct {
-	Root    string
-	PID     uint32
-	Created uint64
-	Port    int
-	Engine  string
-}
-
 func created(h syscall.Handle) (uint64, error) {
 	var start, end, kernelTime, userTime syscall.Filetime
 	err := syscall.GetProcessTimes(h, &start, &end, &kernelTime, &userTime)
 	return uint64(start.HighDateTime)<<32 | uint64(start.LowDateTime), err
 }
-
-func (a app) statePath() string { return a.path("runtime", "server.json") }
 
 func (a app) ownedProcess(terminate bool) (serverState, syscall.Handle, error) {
 	var state serverState
@@ -150,31 +192,6 @@ func (a app) isRunning() (bool, serverState, error) {
 	return true, state, nil
 }
 
-func (a app) requireStopped() error {
-	running, _, err := a.isRunning()
-	if err != nil {
-		return err
-	}
-	if !running {
-		return nil
-	}
-	return errors.New("stop this Router first")
-}
-
-func (a app) printConnectionInfo(port int) {
-	fmt.Printf("%s %s\n", styled(os.Stdout, dim, "Base URL:"), styled(os.Stdout, cyan, endpoint(port)+"/v1"))
-	if key, err := a.key(false); err == nil {
-		fmt.Printf("%s %s\n", styled(os.Stdout, dim, "API Key: "), styled(os.Stdout, bold, key))
-	}
-	if aliases, err := a.modelAliases(); err == nil {
-		if len(aliases) == 0 {
-			fmt.Printf("%s %s\n", styled(os.Stdout, dim, tr("Models:  ", "已装模型:")), styled(os.Stdout, dim, tr("(none yet; run llamactl install)", "（暂无，请先运行 recommend 或 install）")))
-		} else {
-			fmt.Printf("%s %s\n", styled(os.Stdout, dim, tr("Models:  ", "已装模型:")), styled(os.Stdout, green, strings.Join(aliases, ", ")))
-		}
-	}
-}
-
 func (a app) stop() error {
 	_, h, err := a.ownedProcess(true)
 	if err != nil {
@@ -198,132 +215,14 @@ func (a app) stop() error {
 		err = nil
 	}
 	if err == nil {
-		success("Stopped")
+		success(tr("Stopped", "已停止"))
 	}
 	return err
 }
 
-var loopbackClient = &http.Client{
-	Timeout:       time.Second,
-	Transport:     &http.Transport{},
-	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-}
-
-func (a app) ready(port int) bool {
-	key, err := os.ReadFile(a.path("config", "server.key"))
-	if err != nil {
-		return false
-	}
-	for _, path := range []string{"/health", "/v1/models"} {
-		req, err := http.NewRequest("GET", endpoint(port)+path, nil)
-		if err != nil {
-			return false
-		}
-		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(key)))
-		resp, err := loopbackClient.Do(req)
-		if err != nil {
-			return false
-		}
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			return false
-		}
-	}
-	return true
-}
-
-func (a app) status() error {
-	state, h, err := a.ownedProcess(false)
-	if err != nil {
-		return err
-	}
-	if h != 0 {
-		defer syscall.CloseHandle(h)
-	}
-	settings, err := a.settings()
-	if err != nil {
-		return err
-	}
-	if h == 0 {
-		fmt.Println(styled(os.Stdout, yellow, tr("Stopped", "已停止")))
-		backend := selectedBackend(settings.Engine)
-		bColor := green
-		if backend == "none" {
-			bColor = yellow
-		}
-		fmt.Printf("%s %s\n", styled(os.Stdout, dim, tr("Selected backend:", "当前已选后端:")), styled(os.Stdout, bColor, backend))
-		return nil
-	}
-	if !a.ready(state.Port) {
-		return fmt.Errorf("Router PID %d is running but not ready; see logs", state.PID)
-	}
-	success(fmt.Sprintf(tr("Ready (%s)", "运行中 (%s)"), state.Engine))
-	if state.Engine != settings.Engine && settings.Engine != "" {
-		fmt.Printf("%s %s\n", styled(os.Stdout, dim, tr("Selected engine:", "已切换目标引擎:")), styled(os.Stdout, bold, settings.Engine))
-		fmt.Println(styled(os.Stdout, yellow, tr("Run restart to use the selected engine.", "请运行 restart 以启用新选择的引擎。")))
-	}
-	fmt.Println(styled(os.Stdout, dim, tr("Routing: automatic | one loaded model at a time", "路由模式：自动按模型别名切换（同时加载 1 个模型）")))
-	a.printConnectionInfo(state.Port)
-	return nil
-}
-
-func (a app) start(exe string, port int, yes bool, m *menu) error {
-	if _, h, err := a.ownedProcess(false); err != nil {
-		return err
-	} else if h != 0 {
-		syscall.CloseHandle(h)
-		return a.status()
-	}
-	s, err := a.settings()
-	if err != nil {
-		return err
-	}
-	if s.Engine == "" {
-		backend := "cpu"
-		if !yes {
-			if m == nil {
-				return errors.New("no engine selected; run setup first or start --yes")
-			}
-			backend, err = m.backend(a, "No engine selected. Choose a backend to set up")
-			if err != nil {
-				return err
-			}
-		}
-		if err := a.setup(backend); err != nil {
-			return err
-		}
-		s, err = a.settings()
-		if err != nil {
-			return err
-		}
-	}
-	if _, err := a.engine(s.Engine); err != nil {
-		return fmt.Errorf("%w; run llamactl setup to restore the engine", err)
-	}
-	if _, err := a.key(false); err != nil {
-		return err
-	}
-	if port != 0 {
-		s.Port = port
-	}
-	listener, err := net.Listen("tcp4", "127.0.0.1:"+strconv.Itoa(s.Port))
-	if err != nil {
-		return fmt.Errorf("port %d unavailable: %w", s.Port, err)
-	}
-	listener.Close()
-	if _, err := a.modelPreset(); err != nil {
-		return err
-	}
-	if err := writeJSON(a.path("config", "settings.json"), s); err != nil {
-		return err
-	}
-	log, err := os.OpenFile(a.path("logs", "server.log"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0600)
-	if err != nil {
-		return err
-	}
-	defer log.Close()
+func (a app) launchSupervisor(exe string, s settings, log *os.File) error {
 	cmd := exec.Command(exe, "_serve", a.root)
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000}
+	hideConsoleWindow(cmd)
 	cmd.Stdout, cmd.Stderr = log, log
 	if err := cmd.Start(); err != nil {
 		return err
@@ -423,7 +322,6 @@ func (a app) serve() error {
 }
 
 func userPath(dir string, register bool) error {
-	// Use the raw registry value so existing expandable entries remain intact.
 	const script = `$ErrorActionPreference='Stop'
 $key=[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
 $old=[string]$key.GetValue('Path','',[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
@@ -455,3 +353,66 @@ $key.Dispose()
 	fmt.Println("User PATH updated. Open a new terminal from the refreshed desktop session.")
 	return nil
 }
+
+func readTool(program string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, program, args...)
+	hideConsoleWindow(cmd)
+	output, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	return string(output), err
+}
+
+type memoryStatus struct {
+	Length, Load                               uint32
+	TotalPhysical, AvailablePhysical           uint64
+	PageFile, AvailablePageFile                uint64
+	Virtual, AvailableVirtual, ExtendedVirtual uint64
+}
+
+func systemRAM() memorySample {
+	var info memoryStatus
+	info.Length = uint32(unsafe.Sizeof(info))
+	ok, _, _ := kernel.NewProc("GlobalMemoryStatusEx").Call(uintptr(unsafe.Pointer(&info)))
+	if ok == 0 {
+		return memorySample{}
+	}
+	return memorySample{"RAM", "Windows", info.AvailablePhysical >> 20}
+}
+
+func engineDirectoryRemovable(path string) error {
+	name, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	attrs, err := syscall.GetFileAttributes(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if attrs&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0 || attrs&syscall.FILE_ATTRIBUTE_DIRECTORY == 0 {
+		return fmt.Errorf("unsetup can only remove ordinary folders: %s", path)
+	}
+	return nil
+}
+
+func engineLaunchError(binary string, err error) error {
+	var exitErr interface{ ExitCode() int }
+	if errors.As(err, &exitErr) && uint32(exitErr.ExitCode()) == 0xc0000135 {
+		for _, dll := range []string{"msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"} {
+			_, local := os.Stat(filepath.Join(filepath.Dir(binary), dll))
+			_, system := os.Stat(filepath.Join(os.Getenv("SystemRoot"), "System32", dll))
+			if errors.Is(local, os.ErrNotExist) && errors.Is(system, os.ErrNotExist) {
+				return fmt.Errorf("Microsoft Visual C++ x64 runtime is missing (%s). Install it once from https://aka.ms/vc14/vc_redist.x64.exe and retry", dll)
+			}
+		}
+	}
+	return fmt.Errorf("llama-server --help failed: %w", err)
+}
+
+func configureEngineEnv(cmd *exec.Cmd, exe string) {}

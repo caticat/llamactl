@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-> 一个干净、绿色便携的 Windows 11 x64 `llama.cpp` 管理器——直接驱动原版 `llama.cpp` Router，让本地跑大模型回到“本来就该这么简单”的状态。
+> 一个干净、绿色便携的 `llama.cpp` 管理器（支持 **Windows 11 x64**、**Ubuntu LTS x64**、**macOS Apple Silicon / Intel**）——直接驱动原版 `llama.cpp` Router，让本地跑大模型回到“本来就该这么简单”的状态。
 
 ## 为什么做 llamactl
 
@@ -27,14 +27,22 @@
 
 ### 1. 下载并解压
 
-从 [GitHub Releases](https://github.com/caticat/llamactl/releases/latest) 下载 Windows x64 ZIP，右键 **全部解压缩** 到长期存放的目录（无需 Go、Python 或 Git；首次下载引擎和模型需联网）。
+从 [GitHub Releases](https://github.com/caticat/llamactl/releases/latest) 下载对应系统的压缩包（无需 Go、Python 或 Git；首次下载引擎和模型需联网）：
+
+- **Windows 11 x64**：`llamactl-vX.Y.Z-windows-x64.zip` → 右键 **全部解压缩**
+- **Ubuntu LTS x64**：`llamactl-vX.Y.Z-ubuntu-x64.tar.gz` → `tar -xzf llamactl-*-ubuntu-x64.tar.gz && cd llamactl`
+- **macOS（Apple Silicon / Intel）**：`llamactl-vX.Y.Z-macos-arm64.tar.gz`（或 `macos-x64`）→ `tar -xzf llamactl-*-macos-*.tar.gz && cd llamactl`
 
 ### 2. 打开菜单完成初始化
 
-在解压目录打开 PowerShell，运行：
+在解压目录打开终端运行：
 
-```powershell
+```bash
+# Windows (PowerShell)
 .\llamactl.exe --lang zh   # 中文交互界面（省略 --lang 默认为英文）
+
+# Ubuntu LTS / macOS
+./llamactl --lang zh       # 中文交互界面
 ```
 
 > 也可设置环境变量 `$env:LLAMACTL_LANG = 'zh'` 让每次启动默认使用中文。

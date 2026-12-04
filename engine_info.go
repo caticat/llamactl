@@ -8,22 +8,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
-	"unsafe"
 )
-
-func readTool(program string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, program, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000}
-	output, err := cmd.CombinedOutput()
-	if ctx.Err() != nil {
-		return "", ctx.Err()
-	}
-	return string(output), err
-}
 
 func (a app) versions() error {
 	s, err := a.settings()
@@ -57,22 +43,14 @@ func (a app) versions() error {
 		}
 	}
 
-	state, handle, err := a.ownedProcess(false)
+	running, state, err := a.isRunning()
 	if err != nil {
 		return err
 	}
-	if handle != 0 {
-		syscall.CloseHandle(handle)
+	if running {
 		fmt.Println(styled(os.Stdout, dim, "Running   "), styled(os.Stdout, cyan, state.Engine))
 	}
 	return nil
-}
-
-type memoryStatus struct {
-	Length, Load                               uint32
-	TotalPhysical, AvailablePhysical           uint64
-	PageFile, AvailablePageFile                uint64
-	Virtual, AvailableVirtual, ExtendedVirtual uint64
 }
 
 type memorySample struct {
@@ -80,17 +58,7 @@ type memorySample struct {
 	freeMiB      uint64
 }
 
-func systemRAM() memorySample {
-	var info memoryStatus
-	info.Length = uint32(unsafe.Sizeof(info))
-	ok, _, _ := kernel.NewProc("GlobalMemoryStatusEx").Call(uintptr(unsafe.Pointer(&info)))
-	if ok == 0 {
-		return memorySample{}
-	}
-	return memorySample{"RAM", "Windows", info.AvailablePhysical >> 20}
-}
-
-var deviceMemoryPattern = regexp.MustCompile("^[ \t]+([^:]+): (.+) \\(([0-9]+) MiB, ([0-9]+) MiB free\\)$")
+var deviceMemoryPattern = regexp.MustCompile(`^[ \t]+([^:]+): (.+) \(([0-9]+) MiB, ([0-9]+) MiB free\)$`)
 
 func engineDevices(output string) memorySample {
 	var best memorySample
@@ -119,7 +87,7 @@ func (a app) gpuMemory() (memorySample, string) {
 			}
 		}
 	}
-	smi, err := exec.LookPath("nvidia-smi.exe")
+	smi, err := exec.LookPath(toolName("nvidia-smi"))
 	if err != nil {
 		return memorySample{}, ""
 	}
@@ -181,7 +149,7 @@ func parseDriverCUDA(output string) ([2]int, bool) {
 }
 
 func driverCUDAVersion() ([2]int, bool) {
-	smi, err := exec.LookPath("nvidia-smi.exe")
+	smi, err := exec.LookPath(toolName("nvidia-smi"))
 	if err != nil {
 		return [2]int{}, false
 	}
@@ -198,6 +166,8 @@ func selectedBackend(id string) string {
 		return "CUDA"
 	case strings.HasSuffix(id, "-vulkan"):
 		return "Vulkan"
+	case strings.HasSuffix(id, "-metal"):
+		return "Metal"
 	case strings.HasSuffix(id, "-cpu"):
 		return "CPU"
 	default:
@@ -206,14 +176,14 @@ func selectedBackend(id string) string {
 }
 
 func githubCLIToken() string {
-	gh, err := exec.LookPath("gh.exe")
+	gh, err := exec.LookPath(toolName("gh"))
 	if err != nil {
 		return ""
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, gh, "auth", "token")
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000}
+	hideConsoleWindow(cmd)
 	out, err := cmd.Output()
 	if err != nil {
 		return ""
@@ -229,13 +199,13 @@ func errorHint(err error) string {
 	switch {
 	case strings.Contains(msg, "GitHub API rate limit"):
 		return tr(
-			`Run "gh auth login" once (auto-detected), or set $env:GH_TOKEN="your_token" and retry. For initial setup without API limits, use "llamactl setup".`,
-			`执行一次 "gh auth login"（程序会自动读取凭据），或设置 $env:GH_TOKEN="你的Token" 后重试。首次安装引擎请直接用 "llamactl setup"（不限流）。`,
+			`Run "gh auth login" once (auto-detected), or set GH_TOKEN and retry. For initial setup without API limits, use "llamactl setup".`,
+			`执行一次 "gh auth login"（程序会自动读取凭据），或设置 GH_TOKEN 环境变量后重试。首次安装引擎请直接用 "llamactl setup"（不限流）。`,
 		)
 	case strings.Contains(msg, "stop this Router first"):
 		return tr(`Run "llamactl stop" first, then retry this command.`, `请先执行 "llamactl stop" 停止服务，再重试本操作。`)
 	case strings.Contains(msg, "no engine selected"):
-		return tr(`Run "llamactl setup" to prepare an engine (CPU, Vulkan, or CUDA).`, `请先运行 "llamactl setup" 准备推理引擎（CPU / Vulkan / CUDA）。`)
+		return tr(`Run "llamactl setup" to prepare an engine.`, `请先运行 "llamactl setup" 准备推理引擎。`)
 	case strings.Contains(msg, "Microsoft Visual C++ x64 runtime is missing"):
 		return tr(`Install the x64 redistributable (not x86), restart Windows if prompted, then retry "llamactl setup".`, `请安装 x64 版本运行库（不要装成 x86），如提示重启请先重启电脑，再重试 "llamactl setup"。`)
 	case strings.Contains(msg, "found no compatible GPU device"):

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"archive/tar"
 	"archive/zip"
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -33,17 +35,40 @@ type release struct {
 	Assets []releaseAsset
 }
 
-func (r release) packages(backend string) []releaseAsset {
+func (r release) packagesFor(goos, goarch, backend string) []releaseAsset {
+	var mainName, cudartName string
+	switch {
+	case goos == "windows" && goarch == "amd64":
+		mainName = "llama-" + r.Tag + "-bin-win-" + backend + "-x64.zip"
+		if strings.HasPrefix(backend, "cuda-") {
+			cudartName = "cudart-llama-bin-win-" + backend + "-x64.zip"
+		}
+	case goos == "linux" && goarch == "amd64":
+		if backend == "cpu" {
+			mainName = "llama-" + r.Tag + "-bin-ubuntu-x64.tar.gz"
+		} else {
+			mainName = "llama-" + r.Tag + "-bin-ubuntu-" + backend + "-x64.tar.gz"
+		}
+		if strings.HasPrefix(backend, "cuda-") {
+			cudartName = "cudart-llama-" + r.Tag + "-bin-ubuntu-" + backend + "-x64.tar.gz"
+		}
+	case goos == "darwin" && goarch == "arm64":
+		mainName = "llama-" + r.Tag + "-bin-macos-arm64.tar.gz"
+	case goos == "darwin" && goarch == "amd64":
+		mainName = "llama-" + r.Tag + "-bin-macos-x64.tar.gz"
+	default:
+		return nil
+	}
 	var selected []releaseAsset
 	for _, asset := range r.Assets {
-		if asset.Name == "llama-"+r.Tag+"-bin-win-"+backend+"-x64.zip" {
+		if asset.Name == mainName {
 			selected = append(selected, asset)
 			break
 		}
 	}
-	if strings.HasPrefix(backend, "cuda-") && len(selected) > 0 {
+	if cudartName != "" && len(selected) > 0 {
 		for _, asset := range r.Assets {
-			if asset.Name == "cudart-llama-bin-win-"+backend+"-x64.zip" {
+			if asset.Name == cudartName {
 				return append(selected, asset)
 			}
 		}
@@ -52,15 +77,28 @@ func (r release) packages(backend string) []releaseAsset {
 	return selected
 }
 
+func (r release) packages(backend string) []releaseAsset {
+	return r.packagesFor(runtime.GOOS, runtime.GOARCH, backend)
+}
+
 type cudaCandidate struct {
 	backend string
 	version [2]int
 	assets  []releaseAsset
 }
 
-func (r release) cudaCandidates() []cudaCandidate {
-	prefix := "llama-" + r.Tag + "-bin-win-cuda-"
-	const suffix = "-x64.zip"
+func (r release) cudaCandidatesFor(goos, goarch string) []cudaCandidate {
+	var prefix, suffix string
+	switch {
+	case goos == "windows" && goarch == "amd64":
+		prefix = "llama-" + r.Tag + "-bin-win-cuda-"
+		suffix = "-x64.zip"
+	case goos == "linux" && goarch == "amd64":
+		prefix = "llama-" + r.Tag + "-bin-ubuntu-cuda-"
+		suffix = "-x64.tar.gz"
+	default:
+		return nil
+	}
 	var list []cudaCandidate
 	for _, asset := range r.Assets {
 		if !strings.HasPrefix(asset.Name, prefix) || !strings.HasSuffix(asset.Name, suffix) {
@@ -72,7 +110,7 @@ func (r release) cudaCandidates() []cudaCandidate {
 			continue
 		}
 		backend := "cuda-" + verText
-		assets := r.packages(backend)
+		assets := r.packagesFor(goos, goarch, backend)
 		if len(assets) == 2 {
 			list = append(list, cudaCandidate{backend: backend, version: ver, assets: assets})
 		}
@@ -86,11 +124,11 @@ func (r release) cudaCandidates() []cudaCandidate {
 	return list
 }
 
-func (r release) resolveBackend(family string, maxCUDA [2]int, hasMaxCUDA bool) (string, []releaseAsset, []string) {
+func (r release) resolveBackendFor(goos, goarch, family string, maxCUDA [2]int, hasMaxCUDA bool) (string, []releaseAsset, []string) {
 	if family != "cuda" {
-		return family, r.packages(family), nil
+		return family, r.packagesFor(goos, goarch, family), nil
 	}
-	candidates := r.cudaCandidates()
+	candidates := r.cudaCandidatesFor(goos, goarch)
 	if len(candidates) == 0 {
 		return "", nil, nil
 	}
@@ -111,24 +149,28 @@ func (r release) resolveBackend(family string, maxCUDA [2]int, hasMaxCUDA bool) 
 	return "", nil, available
 }
 
+func (r release) resolveBackend(family string, maxCUDA [2]int, hasMaxCUDA bool) (string, []releaseAsset, []string) {
+	return r.resolveBackendFor(runtime.GOOS, runtime.GOARCH, family, maxCUDA, hasMaxCUDA)
+}
+
 func (a app) engine(id string) (string, error) {
 	if !versionName.MatchString(id) {
 		return "", errors.New("invalid engine version")
 	}
-	path := a.path("engines", id, "llama-server.exe")
+	path := a.path("engines", id, serverBinaryName())
 	info, err := os.Stat(path)
 	if err != nil {
 		return "", fmt.Errorf("engine %s: %w", id, err)
 	}
 	if !info.Mode().IsRegular() {
-		return "", errors.New("invalid llama-server.exe")
+		return "", fmt.Errorf("invalid %s", serverBinaryName())
 	}
 	return path, nil
 }
 
 func (a app) update(tag string) error {
-	if runtime.GOARCH != "amd64" {
-		return errors.New("managed engine packages require Windows x64")
+	if !supportedEnginePlatform(runtime.GOOS, runtime.GOARCH) {
+		return fmt.Errorf("managed engine packages are not supported on %s/%s", runtime.GOOS, runtime.GOARCH)
 	}
 	s, err := a.settings()
 	if err != nil {
@@ -183,7 +225,12 @@ func (a app) update(tag string) error {
 	if len(incompatibleAvailable) > 0 && hasMaxCUDA {
 		return fmt.Errorf("no CUDA release package compatible with driver CUDA %d.%d (available: %s); update your NVIDIA driver", maxCUDA[0], maxCUDA[1], strings.Join(incompatibleAvailable, ", "))
 	}
-	return errors.New("no matching official Windows x64 release assets found")
+	return errors.New("no matching official release assets found for this platform")
+}
+
+func isSharedLib(name string) bool {
+	lower := strings.ToLower(name)
+	return strings.HasSuffix(lower, ".dll") || strings.HasSuffix(lower, ".dylib") || strings.HasSuffix(lower, ".so") || strings.Contains(lower, ".so.")
 }
 
 func (a app) installEngine(id string, assets []releaseAsset) error {
@@ -232,21 +279,22 @@ func (a app) installEngine(id string, assets []releaseAsset) error {
 	if err := fetchPackages(downloads); err != nil {
 		return err
 	}
-	fmt.Println(styled(os.Stdout, cyan, "Extracting engine..."))
+	fmt.Println(styled(os.Stdout, cyan, tr("Extracting engine...", "正在解压引擎...")))
 	for _, pkg := range downloads {
-		if err := extractZip(pkg.path, staging); err != nil {
+		if err := extractArchive(pkg.path, pkg.name, staging); err != nil {
 			return err
 		}
 	}
 	// Some releases wrap their binaries in one directory.
+	wantBin := serverBinaryName()
 	var binary string
 	err = filepath.WalkDir(staging, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if !d.IsDir() && strings.EqualFold(d.Name(), "llama-server.exe") {
+		if !d.IsDir() && strings.EqualFold(d.Name(), wantBin) {
 			if binary != "" {
-				return errors.New("engine archive contains multiple llama-server.exe files")
+				return fmt.Errorf("engine archive contains multiple %s files", wantBin)
 			}
 			binary = path
 		}
@@ -256,27 +304,30 @@ func (a app) installEngine(id string, assets []releaseAsset) error {
 		return err
 	}
 	if binary == "" {
-		return errors.New("engine archive contains no llama-server.exe")
+		return fmt.Errorf("engine archive contains no %s", wantBin)
 	}
 	binDir := filepath.Dir(binary)
 
 	if binDir != staging {
-		entries, err := os.ReadDir(staging)
+		err = filepath.WalkDir(staging, func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() || filepath.Dir(path) == binDir {
+				return err
+			}
+			if isSharedLib(d.Name()) {
+				target := filepath.Join(binDir, d.Name())
+				if _, statErr := os.Lstat(target); errors.Is(statErr, os.ErrNotExist) {
+					if err := os.Rename(path, target); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		})
 		if err != nil {
 			return err
 		}
-		for _, entry := range entries {
-			if entry.IsDir() {
-				continue
-			}
-			if strings.EqualFold(filepath.Ext(entry.Name()), ".dll") {
-				if err := os.Rename(filepath.Join(staging, entry.Name()), filepath.Join(binDir, entry.Name())); err != nil {
-					return err
-				}
-			}
-		}
 	}
-	fmt.Println(styled(os.Stdout, cyan, "Verifying engine..."))
+	fmt.Println(styled(os.Stdout, cyan, tr("Verifying engine...", "正在校验引擎...")))
 	if err := probeEngine(binary); err != nil {
 		return err
 	}
@@ -302,6 +353,9 @@ func probeEngine(binary string) error {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binary, "--help")
 	cmd.Dir = filepath.Dir(binary)
+	cmd.Env = os.Environ()
+	configureEngineEnv(cmd, binary)
+	hideConsoleWindow(cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return engineLaunchError(binary, err)
@@ -312,6 +366,13 @@ func probeEngine(binary string) error {
 		}
 	}
 	return nil
+}
+
+func extractArchive(path, name, dst string) error {
+	if strings.HasSuffix(strings.ToLower(name), ".tar.gz") || strings.HasSuffix(strings.ToLower(name), ".tgz") {
+		return extractTarGz(path, dst)
+	}
+	return extractZip(path, dst)
 }
 
 func extractZip(path, dst string) error {
@@ -354,12 +415,95 @@ func extractEntry(entry *zip.File, path string) error {
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	mode := os.FileMode(0600)
+	if entry.Mode()&0111 != 0 {
+		mode = 0700
+	}
+	out, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
 	if err != nil {
 		return err
 	}
 	_, err = io.Copy(out, io.LimitReader(in, int64(entry.UncompressedSize64)+1))
 	return errors.Join(err, out.Close())
+}
+
+func extractTarGz(path, dst string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return err
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	var remaining int64 = 4 << 30
+	absDst, err := filepath.Abs(dst)
+	if err != nil {
+		return err
+	}
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		name := strings.TrimPrefix(strings.TrimSuffix(hdr.Name, "/"), "./")
+		if name == "" || name == "." {
+			continue
+		}
+		local, err := filepath.Localize(name)
+		if err != nil || !filepath.IsLocal(local) || strings.ContainsAny(name, "\\:") {
+			return fmt.Errorf("unsafe archive path %q", hdr.Name)
+		}
+		target := filepath.Join(dst, local)
+		switch hdr.Typeflag {
+		case tar.TypeDir:
+			if err := os.MkdirAll(target, 0700); err != nil {
+				return err
+			}
+		case tar.TypeReg, tar.TypeRegA:
+			if hdr.Size < 0 || hdr.Size > remaining {
+				return errors.New("invalid archive entry or extracted size limit")
+			}
+			remaining -= hdr.Size
+			if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+				return err
+			}
+			mode := os.FileMode(0600)
+			if hdr.Mode&0111 != 0 {
+				mode = 0700
+			}
+			out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+			if err != nil {
+				return err
+			}
+			_, copyErr := io.Copy(out, io.LimitReader(tr, hdr.Size+1))
+			if err := errors.Join(copyErr, out.Close()); err != nil {
+				return err
+			}
+		case tar.TypeSymlink:
+			if filepath.IsAbs(hdr.Linkname) {
+				return fmt.Errorf("unsafe symlink target %q", hdr.Linkname)
+			}
+			resolved := filepath.Clean(filepath.Join(filepath.Dir(target), hdr.Linkname))
+			absResolved, err := filepath.Abs(resolved)
+			if err != nil || (absResolved != absDst && !strings.HasPrefix(absResolved, absDst+string(os.PathSeparator))) {
+				return fmt.Errorf("unsafe symlink target %q", hdr.Linkname)
+			}
+			if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+				return err
+			}
+			if err := os.Symlink(hdr.Linkname, target); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 type packageDownload struct {

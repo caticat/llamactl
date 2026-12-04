@@ -4,29 +4,71 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 )
 
 const bootstrapTag = "b12974"
 const bootstrapURL = "https://github.com/ggml-org/llama.cpp/releases/download/" + bootstrapTag + "/"
 
 var bootstrapRelease = release{Tag: bootstrapTag, Assets: []releaseAsset{
+	// Windows x64
 	pinnedAsset("llama-b12974-bin-win-cpu-x64.zip", "d9b2812c0f8e92608e7658ad890aab0025e7265457950c8d04452b3610c9b044", 25598869),
 	pinnedAsset("llama-b12974-bin-win-vulkan-x64.zip", "ea56fbda61c95ec5a139d9eb309c799ae4f7bbc016c80e1fbf3c158af86c8eb9", 38599402),
 	pinnedAsset("llama-b12974-bin-win-cuda-12.4-x64.zip", "7a20f8becceb229d5f3d7b1862cbfeba0966b566da084735d747f9fab5efe8d5", 375547515),
 	pinnedAsset("cudart-llama-bin-win-cuda-12.4-x64.zip", "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6", 391443627),
 	pinnedAsset("llama-b12974-bin-win-cuda-13.5-x64.zip", "e86ef731b078db3171dedf916c7927dfc77a59addac2ee51982bfcca80a01a70", 234761108),
 	pinnedAsset("cudart-llama-bin-win-cuda-13.5-x64.zip", "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba", 426314199),
+	// Ubuntu LTS x64
+	pinnedAsset("llama-b12974-bin-ubuntu-x64.tar.gz", "18cf2a2d5769be73dda409fb557be9ed1c5c206392534f2560081aea6324ddf9", 23770802),
+	pinnedAsset("llama-b12974-bin-ubuntu-vulkan-x64.tar.gz", "515f81dbd6ab171bb9b48fe6d7b00d6e18298514be3d28d826bfc62c5083e261", 36502505),
+	pinnedAsset("llama-b12974-bin-ubuntu-cuda-12.8-x64.tar.gz", "5e2bba2bc562d7585f58f2fc1fee0a97c0fe484d23b776639b9a5e95b0147414", 229761719),
+	pinnedAsset("cudart-llama-b12974-bin-ubuntu-cuda-12.8-x64.tar.gz", "3790e49b57522039651dde27bf9ec65606d381fb67519c74318b41cca2eaba0f", 594373751),
+	pinnedAsset("llama-b12974-bin-ubuntu-cuda-13.5-x64.tar.gz", "2084a604ecc74c5b54b708c612bf028bad39ede1d75af3fc44915e7fc58eece8", 233673790),
+	pinnedAsset("cudart-llama-b12974-bin-ubuntu-cuda-13.5-x64.tar.gz", "8c1b2568d43e8526a24d9ec40ecb737053c53c63dd19321fe79e374b118d4fa4", 444078934),
+	// macOS (Apple Silicon Metal & Intel x64)
+	pinnedAsset("llama-b12974-bin-macos-arm64.tar.gz", "b266784179d9528b05762fa2b1721fddd9d928eddca3c4a8e6b10b6ead57dbdc", 17065971),
+	pinnedAsset("llama-b12974-bin-macos-x64.tar.gz", "b4cb2590edf4cd8b6dd5a7720c3a6c8889c4f2fe9a6a29d8837a3fe76d45bec9", 12778096),
 }}
 
 func pinnedAsset(name, hash string, size int64) releaseAsset {
 	return releaseAsset{Name: name, URL: bootstrapURL + name, Digest: "sha256:" + hash, Size: size}
 }
 
-func backendFamily(requested, engine string) (string, error) {
+func supportedEnginePlatform(goos, goarch string) bool {
+	switch goos {
+	case "windows", "linux":
+		return goarch == "amd64"
+	case "darwin":
+		return goarch == "arm64" || goarch == "amd64"
+	default:
+		return false
+	}
+}
+
+func backendFamilyFor(goos, goarch, requested, engine string) (string, error) {
+	if goos == "darwin" {
+		if requested == "" {
+			if goarch == "arm64" {
+				return "metal", nil
+			}
+			return "cpu", nil
+		}
+		switch requested {
+		case "metal":
+			if goarch == "arm64" {
+				return "metal", nil
+			}
+			return "cpu", nil
+		case "cpu":
+			if goarch == "arm64" {
+				return "metal", nil
+			}
+			return "cpu", nil
+		default:
+			return "", errors.New("backend on macOS must be metal or cpu")
+		}
+	}
 	if requested == "" {
 		switch selectedBackend(engine) {
 		case "CUDA":
@@ -45,9 +87,13 @@ func backendFamily(requested, engine string) (string, error) {
 	}
 }
 
+func backendFamily(requested, engine string) (string, error) {
+	return backendFamilyFor(runtime.GOOS, runtime.GOARCH, requested, engine)
+}
+
 func (a app) setup(requested string) error {
-	if runtime.GOARCH != "amd64" {
-		return errors.New("managed engine packages require Windows x64")
+	if !supportedEnginePlatform(runtime.GOOS, runtime.GOARCH) {
+		return fmt.Errorf("managed engine packages are not supported on %s/%s", runtime.GOOS, runtime.GOARCH)
 	}
 	s, err := a.settings()
 	if err != nil {
@@ -62,7 +108,7 @@ func (a app) setup(requested string) error {
 	if family == "cuda" {
 		maxCUDA, hasMaxCUDA = driverCUDAVersion()
 	}
-	backend, assets, available := bootstrapRelease.resolveBackend(family, maxCUDA, hasMaxCUDA)
+	backend, assets, available := bootstrapRelease.resolveBackendFor(runtime.GOOS, runtime.GOARCH, family, maxCUDA, hasMaxCUDA)
 	if len(assets) == 0 {
 		if len(available) > 0 && hasMaxCUDA {
 			return fmt.Errorf("no CUDA package compatible with driver CUDA %d.%d (available: %s); update your NVIDIA driver", maxCUDA[0], maxCUDA[1], strings.Join(available, ", "))
@@ -88,7 +134,7 @@ func (a app) setup(requested string) error {
 	if err := probeEngine(exe); err != nil {
 		return err
 	}
-	if backend != "cpu" {
+	if backend != "cpu" && backend != "metal" {
 		output, err := readTool(exe, "--list-devices")
 		if err != nil || !hasGPUDevice(output) {
 			return fmt.Errorf("%s found no compatible GPU device; check the installed driver or run setup --backend cpu", backend)
@@ -158,24 +204,6 @@ func (a app) selectEngine(s settings, id string) error {
 	return writeJSON(a.path("config", "settings.json"), s)
 }
 
-func engineDirectoryRemovable(path string) error {
-	name, err := syscall.UTF16PtrFromString(path)
-	if err != nil {
-		return err
-	}
-	attrs, err := syscall.GetFileAttributes(name)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if attrs&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0 || attrs&syscall.FILE_ATTRIBUTE_DIRECTORY == 0 {
-		return fmt.Errorf("unsetup can only remove ordinary folders: %s", path)
-	}
-	return nil
-}
-
 func (a app) unsetup(yes bool) error {
 	dir := a.path("engines")
 	if err := engineDirectoryRemovable(a.path("cache")); err != nil {
@@ -218,18 +246,4 @@ func (a app) unsetup(yes bool) error {
 	}
 	success("Engines removed. Models, settings and key are kept in " + a.root)
 	return nil
-}
-
-func engineLaunchError(binary string, err error) error {
-	var exitErr interface{ ExitCode() int }
-	if errors.As(err, &exitErr) && uint32(exitErr.ExitCode()) == 0xc0000135 {
-		for _, dll := range []string{"msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"} {
-			_, local := os.Stat(filepath.Join(filepath.Dir(binary), dll))
-			_, system := os.Stat(filepath.Join(os.Getenv("SystemRoot"), "System32", dll))
-			if errors.Is(local, os.ErrNotExist) && errors.Is(system, os.ErrNotExist) {
-				return fmt.Errorf("Microsoft Visual C++ x64 runtime is missing (%s). Install it once from https://aka.ms/vc14/vc_redist.x64.exe and retry", dll)
-			}
-		}
-	}
-	return fmt.Errorf("llama-server --help failed: %w", err)
 }

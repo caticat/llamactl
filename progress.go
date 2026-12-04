@@ -5,7 +5,6 @@ import (
 	"os"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -18,13 +17,13 @@ type transferMeter struct {
 }
 
 func newTransferMeter(offset, total int64) *transferMeter {
-	var mode uint32
-	p := &transferMeter{total: total, done: offset, lastBytes: offset, last: time.Now(), live: syscall.GetConsoleMode(syscall.Handle(os.Stderr.Fd()), &mode) == nil}
+	p := &transferMeter{total: total, done: offset, lastBytes: offset, last: time.Now(), live: isTerminalFile(os.Stderr)}
 	if p.live {
 		p.draw()
 	}
 	return p
 }
+
 func (p *transferMeter) Write(b []byte) (int, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -43,6 +42,7 @@ func (p *transferMeter) Write(b []byte) (int, error) {
 	}
 	return len(b), nil
 }
+
 func (p *transferMeter) creditCached(n int64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -60,6 +60,7 @@ func (p *transferMeter) sample() {
 	}
 	p.last, p.lastBytes = now, p.done
 }
+
 func (p *transferMeter) draw() {
 	fraction := 0.0
 	if p.total > 0 {
@@ -71,6 +72,7 @@ func (p *transferMeter) draw() {
 	}
 	fmt.Fprintf(os.Stderr, "%5.1f%%  %.1f/%.1f MiB  %.2f MiB/s  ", fraction*100, float64(p.done)/(1<<20), float64(p.total)/(1<<20), p.speed)
 }
+
 func (p *transferMeter) finish() {
 	p.mu.Lock()
 	defer p.mu.Unlock()

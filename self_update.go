@@ -26,9 +26,24 @@ func releaseVersion(value string) ([3]uint64, error) {
 	return version, nil
 }
 
+func cliPackageName(tag, goos, goarch string) (string, error) {
+	switch {
+	case goos == "windows" && goarch == "amd64":
+		return "llamactl-" + tag + "-windows-x64.zip", nil
+	case goos == "linux" && goarch == "amd64":
+		return "llamactl-" + tag + "-ubuntu-x64.tar.gz", nil
+	case goos == "darwin" && goarch == "arm64":
+		return "llamactl-" + tag + "-macos-arm64.tar.gz", nil
+	case goos == "darwin" && goarch == "amd64":
+		return "llamactl-" + tag + "-macos-x64.tar.gz", nil
+	default:
+		return "", fmt.Errorf("self-update is not supported on %s/%s", goos, goarch)
+	}
+}
+
 func (a app) selfUpdate(exe string) error {
-	if runtime.GOARCH != "amd64" {
-		return errors.New("self-update requires Windows x64")
+	if _, err := cliPackageName("v0.0.0", runtime.GOOS, runtime.GOARCH); err != nil {
+		return err
 	}
 	if err := a.requireStopped(); err != nil {
 		return err
@@ -58,18 +73,21 @@ func (a app) selfUpdate(exe string) error {
 }
 
 func (a app) installCLI(exe string, latest release) error {
-	name := "llamactl-" + latest.Tag + "-windows-x64.zip"
+	name, err := cliPackageName(latest.Tag, runtime.GOOS, runtime.GOARCH)
+	if err != nil {
+		return err
+	}
 	for _, asset := range latest.Assets {
 		if asset.Name != name {
 			continue
 		}
 		hash, ok := strings.CutPrefix(asset.Digest, "sha256:")
 		if !ok {
-			return errors.New("release zip has no SHA-256")
+			return errors.New("release archive has no SHA-256")
 		}
 		artifact := artifact{asset.URL, hash, asset.Size}
 		if !artifact.valid() {
-			return errors.New("release zip metadata is invalid")
+			return errors.New("release archive metadata is invalid")
 		}
 		part := a.path("cache", "llamactl-"+hash+".part")
 		fmt.Println("Downloading", name)
@@ -81,10 +99,10 @@ func (a app) installCLI(exe string, latest release) error {
 			return err
 		}
 		defer os.RemoveAll(staging)
-		if err := extractZip(part, staging); err != nil {
+		if err := extractArchive(part, name, staging); err != nil {
 			return err
 		}
-		replacement := filepath.Join(staging, "llamactl", "llamactl.exe")
+		replacement := filepath.Join(staging, "llamactl", toolName("llamactl"))
 		output, err := readTool(replacement, "version")
 		line, _, _ := strings.Cut(output, "\n")
 		fields := strings.Fields(line)
@@ -105,5 +123,5 @@ func (a app) installCLI(exe string, latest release) error {
 		fmt.Println("Previous executable:", backup)
 		return nil
 	}
-	return fmt.Errorf("release %s has no Windows x64 package", latest.Tag)
+	return fmt.Errorf("release %s has no package for %s/%s", latest.Tag, runtime.GOOS, runtime.GOARCH)
 }
