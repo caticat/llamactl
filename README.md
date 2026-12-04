@@ -76,6 +76,26 @@ Windows 11 x64 的 llama.cpp 管理器。使用原版 llama.cpp Router，客户�
 | `key [path|show|rotate]` | 查看密钥文件位置、打印密钥或停止 Router 后轮转密钥 |
 | `version` | 显示 CLI 版本、引擎标签和 llama.cpp 报告的版本 |
 
+## 更新哪些组件
+
+| 组件 | 更新方式 |
+| --- | --- |
+| llama.cpp 引擎 | `update` 从官方 llama.cpp 发布版下载所选后端的 Windows x64 程序及配套 DLL。之前选中的引擎版本可用 `rollback` 切回。运行中的 Router 要 `restart` 才会切换。 |
+| llamactl 本身 | `stop` 后退出菜单，从 [llamactl Releases](https://github.com/caticat/llamactl/releases) 下载新版并替换 `llamactl.exe`，沿用现有数据目录。 |
+| 模型文件 | 用 `install` 下载或用 `import` 导入。可以给新版取新别名并与旧版并存，再按需用 `uninstall` 移除旧版。 |
+| 模型推荐目录 | 用 `recommend --refresh` 刷新候选目录。 |
+| 显卡驱动和 VC++ 运行库 | 由用户通过厂商或 Microsoft 的安装程序更新。 |
+
+## Router API 密钥
+
+每个数据目录有一把当前有效的 API Key，所有连接到该 Router 的客户端共用，模型之间也共用。默认保存在 EXE 旁的 `data/config/server.key`。首次启动或首次查看密钥时，如果文件还不存在，程序会自动生成。
+
+| 命令 | 行为 |
+| --- | --- |
+| `key path` | 显示密钥文件的绝对路径。 |
+| `key show` | 显示当前密钥明文，复制到客户端的 API Key 字段。 |
+| `key rotate` | 先执行 `stop`，再用此命令生成新密钥并覆盖旧密钥。之后用 `key show` 复制新密钥，更新客户端，再执行 `start`。旧密钥随之失效。 |
+
 ## 数据、备份与迁移
 
 ### 运行目录与下载位置
