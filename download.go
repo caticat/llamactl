@@ -16,29 +16,50 @@ import (
 
 var transferClient = &http.Client{}
 
-func getJSON(address string, dst any) error {
+func githubEnvToken() string {
+	if token := strings.TrimSpace(os.Getenv("GH_TOKEN")); token != "" {
+		return token
+	}
+	return strings.TrimSpace(os.Getenv("GITHUB_TOKEN"))
+}
+
+func doJSONRequest(address, bearer string) (*http.Response, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", address, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if req.URL.Host == "api.github.com" {
-		if token := os.Getenv("GH_TOKEN"); token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
 		}
 		req.Header.Set("Accept", "application/vnd.github+json")
 	}
-	resp, err := transferClient.Do(req)
+	return transferClient.Do(req)
+}
+
+func getJSON(address string, dst any) error {
+	token := githubEnvToken()
+	resp, err := doJSONRequest(address, token)
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		if req.URL.Host == "api.github.com" && resp.Header.Get("X-RateLimit-Remaining") == "0" {
-			return errors.New("GitHub API rate limit reached; retry later or set GH_TOKEN")
+	if resp.StatusCode != http.StatusOK && resp.Request.URL.Host == "api.github.com" && resp.Header.Get("X-RateLimit-Remaining") == "0" && token == "" {
+		if cliToken := githubCLIToken(); cliToken != "" {
+			resp.Body.Close()
+			resp, err = doJSONRequest(address, cliToken)
+			if err != nil {
+				return err
+			}
 		}
-		return fmt.Errorf("%s: %s", req.URL.Host, resp.Status)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		if resp.Request.URL.Host == "api.github.com" && resp.Header.Get("X-RateLimit-Remaining") == "0" {
+			return errors.New("GitHub API rate limit reached; retry later, run gh auth login, or set GH_TOKEN")
+		}
+		return fmt.Errorf("%s: %s", resp.Request.URL.Host, resp.Status)
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(dst)
 }

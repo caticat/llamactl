@@ -255,3 +255,15 @@ func TestRenameDirWithRetryRecoversAfterTransientLock(t *testing.T) {
 		t.Fatalf("moved file missing: %v", err)
 	}
 }
+
+func TestGitHubEnvTokenPrecedence(t *testing.T) {
+	t.Setenv("GH_TOKEN", "")
+	t.Setenv("GITHUB_TOKEN", "from-github-token")
+	if got := githubEnvToken(); got != "from-github-token" {
+		t.Fatalf("githubEnvToken() = %q, want from-github-token", got)
+	}
+	t.Setenv("GH_TOKEN", "from-gh-token")
+	if got := githubEnvToken(); got != "from-gh-token" {
+		t.Fatalf("githubEnvToken() = %q, want from-gh-token", got)
+	}
+}

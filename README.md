@@ -86,7 +86,10 @@ Windows 11 x64 的 llama.cpp 管理器。直接管理原版 llama.cpp Router，�
 
 - **缺少 `MSVCP140.dll` / `VCRUNTIME140.dll`**：安装或修复 [Microsoft Visual C++ x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)（仅装了 x86 不够，需要 x64；详见 [Microsoft 说明](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist)）。
 - **GPU 不可用（仅 Vulkan / CUDA）**：在 **设备管理器 → 显示适配器** 确认显卡与驱动正常（若只显示 Microsoft 基本显示适配器，请安装厂商驱动：[NVIDIA](https://www.nvidia.com/en-us/drivers/) · [AMD](https://www.amd.com/en/support/download/drivers.html) · [Intel](https://www.intel.com/content/www/us/en/download-center/home.html)），完成后重新运行 `setup`。CUDA 配套 DLL 由 llamactl 自动管理，无需安装完整 CUDA Toolkit。
-- **GitHub API 限流**：`update` / `self-update` 提示限流时，可稍后重试或临时设置环境变量 `GH_TOKEN`。
+- **GitHub API 限流**：公共网络或共享代理节点容易耗尽 GitHub 匿名 API 额度（每小时 60 次），导致 `update` / `self-update` 报错。`llamactl` 会按以下顺序自动使用认证凭据（额度提升至每小时 5000 次）：
+  1. 环境变量 `GH_TOKEN` 或 `GITHUB_TOKEN`（PowerShell 临时设置：`$env:GH_TOKEN = '你的Token'`）；
+  2. 若未设置环境变量且触发限流，自动尝试读取本机 GitHub CLI 凭据（安装并执行一次 `gh auth login` 后即可自动生效，无需再手动配环境变量）。
+  3. 仅首次初始化引擎时请用 `setup`（走官方直链，不消耗 GitHub API 额度）。
 
 ---
 

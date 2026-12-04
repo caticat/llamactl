@@ -205,6 +205,22 @@ func selectedBackend(id string) string {
 	}
 }
 
+func githubCLIToken() string {
+	gh, err := exec.LookPath("gh.exe")
+	if err != nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, gh, "auth", "token")
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000}
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
 // Keep the plain output and its terminal color independent of the command result.
 func printCommandError(err error) {
 	fmt.Fprintln(os.Stderr, styled(os.Stderr, red, "Error:"), singleLine(err.Error()))
