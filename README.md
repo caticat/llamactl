@@ -53,7 +53,7 @@ Windows 11 x64 的 llama.cpp 管理器。直接管理原版 llama.cpp Router，�
   - `update` 更新当前后端的 llama.cpp，`rollback` 切回上一版本，运行中的 Router 需 `restart` 生效。
   - 切换 CPU / Vulkan / CUDA 重新运行 `setup` 即可（同后端已有引擎会自动复用）。
   - `self-update`（需先 `stop`）自动从 GitHub Releases 更新 `llamactl.exe`，旧版保留为 `llamactl.exe.previous`。
-  - `recommend --refresh` 刷新推荐模型目录（刷新后可离线查询）。
+  - `recommend` 内置多系列主流模型（Qwen3、Qwen2.5-Coder、DeepSeek-R1-Distill、Gemma 3、Llama 3），并在本地缓存超过 7 天时自动静默检查更新（离线自动回退）；也可随时用 `recommend --refresh` 手动刷新。
 
 ---
 

@@ -34,9 +34,9 @@ Router 以 `--models-preset`、`--models-max 1`、`--fit on` 和 `--offline` 启
 
 ## 模型推荐
 
-模型目录以 recommendations.json 纳入版本管理和可执行文件，当前收录官方 Qwen3 单文件文本 GGUF。目录记录仓库、文件和 Hugging Face 文件大小。维护者更新目录并递增 revision，用户可用 recommend --refresh 从项目 main 分支获取、校验并缓存新目录。刷新失败时原缓存保留。推荐本身只使用本机显存与内存，目录刷新不上传硬件信息，也不下载模型。
+模型目录以 recommendations.json 纳入版本管理和可执行文件，收录多系列主流单文件文本 GGUF（含 Qwen3、Qwen2.5-Coder、DeepSeek-R1-Distill、Gemma 3、Llama 3）。目录记录仓库、文件和 Hugging Face 文件大小。维护者更新目录并递增 revision；本地缓存不存在或超过 7 天时，运行 `recommend` 会静默尝试从项目 main 分支拉取最新目录（超时或离线时无缝回退本地），也可用 `recommend --refresh` 立即手动刷新。刷新失败时原缓存保留。推荐本身只使用本机显存与内存，目录刷新不上传硬件信息，也不下载模型。
 
-显存优先读取所选 GPU 引擎的 --list-devices，NVIDIA 机器可用 nvidia-smi 作为后备。多卡以可用显存最多的单张卡为准。内存使用 Windows 报告的可用物理内存。大小估算按 GGUF 文件字节数的 125% 向上取整，GPU 额外预留 1 GiB，CPU 额外预留 2 GiB。每组按体积显示最多三个落在预算内的候选。这个估算不包含逐模型基准测试，实际上下文、KV 缓存、运行数据和驱动会改变内存用量，加载时仍由 llama.cpp 的 --fit 决定。显卡驱动由用户维护，随引擎分发的 CUDA DLL 放在该引擎目录。
+显存优先读取所选 GPU 引擎的 --list-devices，NVIDIA 机器可用 nvidia-smi 作为后备。多卡以可用显存最多的单张卡为准。内存使用 Windows 报告的可用物理内存。大小估算按 GGUF 文件字节数的 125% 向上取整，GPU 额外预留 1 GiB，CPU 额外预留 2 GiB。每组按体积显示最多五个落在预算内的候选。这个估算不包含逐模型基准测试，实际上下文、KV 缓存、运行数据和驱动会改变内存用量，加载时仍由 llama.cpp 的 --fit 决定。显卡驱动由用户维护，随引擎分发的 CUDA DLL 放在该引擎目录。
 
 ## 交互和脚本
 

@@ -1,20 +1,27 @@
 package main
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"sort"
 	"strings"
+	"time"
 )
 
 //go:embed recommendations.json
 var bundledRecommendations []byte
 
-const catalogURL = "https://raw.githubusercontent.com/caticat/llamactl/main/recommendations.json"
+var catalogURL = "https://raw.githubusercontent.com/caticat/llamactl/main/recommendations.json"
+var catalogMaxAge = 7 * 24 * time.Hour
+var autoRefreshTimeout = 3 * time.Second
+
 const mib = 1 << 20
 
 type modelCandidate struct {
@@ -45,37 +52,75 @@ func (catalog modelCatalog) validate() error {
 	return nil
 }
 
-func (a app) catalog(refresh bool) (modelCatalog, error) {
-	var builtIn modelCatalog
-	if err := json.Unmarshal(bundledRecommendations, &builtIn); err != nil {
+func fetchCatalog(timeout time.Duration) (modelCatalog, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", catalogURL, nil)
+	if err != nil {
 		return modelCatalog{}, err
 	}
-	if err := builtIn.validate(); err != nil {
+	resp, err := transferClient.Do(req)
+	if err != nil {
 		return modelCatalog{}, err
 	}
-	path := a.path("cache", "recommendations.json")
-	var cached modelCatalog
-	err := readJSON(path, &cached)
-	if err == nil {
-		err = cached.validate()
-	}
-	if err == nil && cached.Revision >= builtIn.Revision {
-		builtIn = cached
-	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-		warning("Using bundled recommendations because the cached catalog could not be read.")
-	}
-
-	if !refresh {
-		return builtIn, nil
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return modelCatalog{}, fmt.Errorf("%s: %s", req.URL.Host, resp.Status)
 	}
 	var remote modelCatalog
-	if err := getJSON(catalogURL, &remote); err != nil {
-		return modelCatalog{}, fmt.Errorf("catalog refresh failed: %w", err)
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&remote); err != nil {
+		return modelCatalog{}, err
 	}
 	if err := remote.validate(); err != nil {
 		return modelCatalog{}, err
 	}
-	if remote.Revision < builtIn.Revision {
+	return remote, nil
+}
+
+func (a app) catalog(refresh bool) (modelCatalog, error) {
+	var current modelCatalog
+	if err := json.Unmarshal(bundledRecommendations, &current); err != nil {
+		return modelCatalog{}, err
+	}
+	if err := current.validate(); err != nil {
+		return modelCatalog{}, err
+	}
+	path := a.path("cache", "recommendations.json")
+	stale := true
+	if info, statErr := os.Stat(path); statErr == nil {
+		var cached modelCatalog
+		err := readJSON(path, &cached)
+		if err == nil {
+			err = cached.validate()
+		}
+		if err == nil && cached.Revision >= current.Revision {
+			current = cached
+			stale = time.Since(info.ModTime()) >= catalogMaxAge
+		} else if err != nil {
+			warning("Using bundled recommendations because the cached catalog could not be read.")
+		}
+	}
+
+	if !refresh {
+		if stale {
+			if remote, err := fetchCatalog(autoRefreshTimeout); err == nil && remote.Revision >= current.Revision {
+				updated := remote.Revision > current.Revision
+				current = remote
+				if os.MkdirAll(a.path("cache"), 0700) == nil {
+					_ = writeJSON(path, remote)
+				}
+				if updated {
+					success(fmt.Sprintf("Updated recommendation catalog (revision %d)", remote.Revision))
+				}
+			}
+		}
+		return current, nil
+	}
+	remote, err := fetchCatalog(30 * time.Second)
+	if err != nil {
+		return modelCatalog{}, fmt.Errorf("catalog refresh failed: %w", err)
+	}
+	if remote.Revision < current.Revision {
 		return modelCatalog{}, errors.New("remote recommendation catalog is older than the current catalog")
 	}
 	if err := os.MkdirAll(a.path("cache"), 0700); err != nil {
@@ -103,8 +148,8 @@ func estimates(models []modelCandidate, free, reserve uint64) []estimatedFit {
 		}
 	}
 	sort.SliceStable(matches, func(i, j int) bool { return matches[i].needMiB > matches[j].needMiB })
-	if len(matches) > 3 {
-		matches = matches[:3]
+	if len(matches) > 5 {
+		matches = matches[:5]
 	}
 	return matches
 }
