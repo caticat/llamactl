@@ -41,7 +41,7 @@ Windows 11 x64 的 llama.cpp 管理器。使用原版 llama.cpp Router，客户�
 
 - 开始使用时运行 `start`，用完运行 `stop`。可以用 `status` 查询状态。退出命令菜单后，后台 Router 继续运行。
 - 加装、导入或删除模型时，按 `stop` → `install` / `import` / `uninstall` → `start` 操作。客户端在请求里使用模型别名，由 Router 自动切换模型。
-- 更新引擎用 `update`，需要切回上一版本时用 `rollback`。运行中的 Router 需 `restart` 才会使用新选择的引擎。
+- 直接输入 `update` 更新当前后端的 llama.cpp，无需参数，需要切回上一版本时用 `rollback`。运行中的 Router 需 `restart` 才会使用新选择的引擎。
 
 ## 卸载与彻底删除
 
@@ -76,15 +76,34 @@ Windows 11 x64 的 llama.cpp 管理器。使用原版 llama.cpp Router，客户�
 | `key [path|show|rotate]` | 查看密钥文件位置、打印密钥或停止 Router 后轮转密钥 |
 | `version` | 显示 CLI 版本、引擎标签和 llama.cpp 报告的版本 |
 
+### 参数说明
+
+直接运行 setup、install、recommend、key 等命令时，终端会按需显示菜单。update、start、stop、status、list、version、self-update 等命令可以直接运行。以下参数供需要指定行为时使用。
+
+| 命令 | 参数用途 |
+| --- | --- |
+| 全局 --data ABSOLUTE_PATH | 放在命令前，为本次操作指定绝对数据目录。 |
+| search | QUERY 是搜索词，--limit N 限制结果条数，--urls 输出完整仓库链接。 |
+| recommend | --refresh 获取新版推荐目录，--cpu 只看 CPU 建议，--vram-mib N 用给定的可用显存 MiB 估算。 |
+| install | OWNER/REPO 是 Hugging Face 仓库，FILE 是仓库里的 GGUF 路径，ALIAS 是可选的本地模型名。 |
+| import / uninstall | import 的 FILE 是本地 GGUF 路径，可选 ALIAS。uninstall 的 ALIAS 是 list 显示的模型名。 |
+| setup | --backend 可直接选择 cpu、vulkan 或 cuda，省略时用终端菜单。 |
+| update | 省略参数即可更新当前后端，首次没有后端时使用 CPU。--backend 用于改选后端，--tag 用于指定 llama.cpp 发布标签，例如 b12974。 |
+| start / restart | --port PORT 指定本机监听端口，默认沿用设置，新安装默认 8080。--yes 在未安装引擎时直接准备 CPU 引擎。 |
+| unsetup | --yes 跳过卸下引擎的确认。 |
+| key | path 显示密钥文件路径，show 显示密钥，rotate 替换密钥。具体操作见下文。 |
+
 ## 更新哪些组件
 
 | 组件 | 更新方式 |
 | --- | --- |
 | llama.cpp 引擎 | `update` 从官方 llama.cpp 发布版下载所选后端的 Windows x64 程序及配套 DLL。之前选中的引擎版本可用 `rollback` 切回。运行中的 Router 要 `restart` 才会切换。 |
-| llamactl 本身 | `stop` 后退出菜单，从 [llamactl Releases](https://github.com/caticat/llamactl/releases) 下载新版并替换 `llamactl.exe`，沿用现有数据目录。 |
+| llamactl 本身 | v0.4.3 起，先 `stop`，再执行 `self-update`，或从主菜单选择 Update llamactl itself。完成后重新打开程序。旧版本可从 [llamactl Releases](https://github.com/caticat/llamactl/releases) 下载 ZIP，解压并替换原来的 EXE。 |
 | 模型文件 | 用 `install` 下载或用 `import` 导入。可以给新版取新别名并与旧版并存，再按需用 `uninstall` 移除旧版。 |
 | 模型推荐目录 | 用 `recommend --refresh` 刷新候选目录。 |
 | 显卡驱动和 VC++ 运行库 | 由用户通过厂商或 Microsoft 的安装程序更新。 |
+
+自更新从 GitHub Release 下载便携 ZIP，校验 SHA-256 后替换 EXE，并把上一版保存在 llamactl.exe.previous。若 GitHub API 提示限流，可以稍后重试。
 
 ## Router API 密钥
 

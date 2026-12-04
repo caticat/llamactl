@@ -99,8 +99,8 @@ func (m *menu) choose(title string, options []string, defaultIndex int) (int, er
 }
 
 func (m *menu) command() (string, error) {
-	commands := []string{"setup", "recommend", "install", "start", "status", "list", "search", "stop", "update", "import", "uninstall", "key", "restart", "rollback", "unsetup", "version", "register", "unregister", "help"}
-	labels := []string{"Set up the engine", "Recommend models for this PC", "Install a model", "Start the Router", "Show Router status", "List installed models", "Search Hugging Face", "Stop the Router", "Update the engine", "Import a local model", "Remove a model", "Manage the API key", "Restart the Router", "Roll back the engine", "Remove engines", "Show versions", "Add llamactl to user PATH", "Remove llamactl from user PATH", "Show command help"}
+	commands := []string{"setup", "recommend", "install", "start", "status", "list", "search", "stop", "update", "import", "uninstall", "key", "restart", "rollback", "unsetup", "version", "register", "unregister", "self-update", "help"}
+	labels := []string{"Set up the engine", "Recommend models for this PC", "Install a model", "Start the Router", "Show Router status", "List installed models", "Search Hugging Face", "Stop the Router", "Update the engine", "Import a local model", "Remove a model", "Manage the API key", "Restart the Router", "Roll back the engine", "Remove engines", "Show versions", "Add llamactl to user PATH", "Remove llamactl from user PATH", "Update llamactl itself", "Show command help"}
 	index, err := m.choose("llamactl", labels, -1)
 	if err != nil {
 		return "", err

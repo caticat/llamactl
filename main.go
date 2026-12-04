@@ -15,7 +15,8 @@ import (
 	"strings"
 )
 
-const version = "0.4.2"
+var version = "0.4.3"
+
 const help = `llamactl [--data ABSOLUTE_PATH] COMMAND
 
 Run without a command to open the menu in a terminal.
@@ -29,7 +30,8 @@ Omit inputs to choose them interactively. Explicit arguments skip those prompts.
   uninstall ALIAS                   Remove a model from this data directory
   setup [--backend cpu|vulkan|cuda]  Prepare the portable llama.cpp engine
   unsetup [--yes]                   Remove engines, keeping models and settings
-  update [--backend cpu|vulkan|cuda] [--tag TAG]
+  update [--backend cpu|vulkan|cuda] [--tag TAG]   Update the selected llama.cpp engine
+  self-update                                     Update llamactl from GitHub Releases
   rollback                          Select the preceding engine
   start [--yes] [--port PORT]        Start the original llama.cpp Router
   stop | restart | status            Manage this data directory's Router
@@ -93,8 +95,12 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := a.dispatch(exe, m, []string{command}); err != nil && !errors.Is(err, errCancelled) {
-			printCommandError(err)
+		if err := a.dispatch(exe, m, []string{command}); err != nil {
+			if !errors.Is(err, errCancelled) {
+				printCommandError(err)
+			}
+		} else if command == "self-update" {
+			return nil
 		}
 		fmt.Fprintln(m.out)
 	}
@@ -153,6 +159,10 @@ func (a app) dispatch(exe string, m *menu, args []string) error {
 	case "key":
 		if len(operands) > 1 || (len(operands) == 1 && operands[0] != "path" && operands[0] != "show" && operands[0] != "rotate") {
 			return errors.New("usage: key [path|show|rotate]")
+		}
+	case "self-update":
+		if len(operands) != 0 {
+			return errors.New("usage: self-update")
 		}
 	case "start", "restart", "update", "setup", "unsetup":
 	default:
@@ -217,18 +227,14 @@ func (a app) dispatch(exe string, m *menu, args []string) error {
 			*yes = true
 		}
 		return a.unsetup(*yes)
+	case "self-update":
+		return a.selfUpdate(exe)
 	case "update":
 		f := flag.NewFlagSet(command, flag.ContinueOnError)
 		backend := f.String("backend", "", "cpu, vulkan or cuda (defaults to selected backend or cpu)")
 		tag := f.String("tag", "", "explicit release tag")
 		if err := parse(f, operands); err != nil {
 			return err
-		}
-		if m != nil && len(operands) == 0 {
-			*backend, err = m.backend(a, "Select the backend to update")
-			if err != nil {
-				return err
-			}
 		}
 		return a.update(*backend, *tag)
 	case "rollback":
