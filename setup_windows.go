@@ -1,0 +1,167 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+)
+
+const bootstrapTag = "b12974"
+const bootstrapURL = "https://github.com/ggml-org/llama.cpp/releases/download/" + bootstrapTag + "/"
+
+var bootstrapRelease = release{Tag: bootstrapTag, Assets: []releaseAsset{
+	pinnedAsset("llama-b12974-bin-win-cpu-x64.zip", "d9b2812c0f8e92608e7658ad890aab0025e7265457950c8d04452b3610c9b044", 25598869),
+	pinnedAsset("llama-b12974-bin-win-vulkan-x64.zip", "ea56fbda61c95ec5a139d9eb309c799ae4f7bbc016c80e1fbf3c158af86c8eb9", 38599402),
+	pinnedAsset("llama-b12974-bin-win-cuda-12.4-x64.zip", "7a20f8becceb229d5f3d7b1862cbfeba0966b566da084735d747f9fab5efe8d5", 375547515),
+	pinnedAsset("cudart-llama-bin-win-cuda-12.4-x64.zip", "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6", 391443627),
+}}
+
+func pinnedAsset(name, hash string, size int64) releaseAsset {
+	return releaseAsset{Name: name, URL: bootstrapURL + name, Digest: "sha256:" + hash, Size: size}
+}
+
+func backendPackage(requested, engine string) (string, error) {
+	if requested == "" {
+		switch selectedBackend(engine) {
+		case "CUDA":
+			requested = "cuda"
+		case "Vulkan":
+			requested = "vulkan"
+		default:
+			requested = "cpu"
+		}
+	}
+	switch requested {
+	case "cpu", "vulkan":
+		return requested, nil
+	case "cuda":
+		return "cuda-12.4", nil
+	default:
+		return "", errors.New("backend must be cpu, vulkan or cuda")
+	}
+}
+
+func (a app) setup(requested string) error {
+	if runtime.GOARCH != "amd64" {
+		return errors.New("managed engine packages require Windows x64")
+	}
+	s, err := a.settings()
+	if err != nil {
+		return err
+	}
+	backend, err := backendPackage(requested, s.Engine)
+	if err != nil {
+		return err
+	}
+	id := bootstrapTag + "-" + backend
+	if strings.HasSuffix(s.Engine, "-"+backend) {
+		if _, err := a.engine(s.Engine); err == nil {
+			id = s.Engine
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	if id == bootstrapTag+"-"+backend {
+		if err := a.installEngine(id, bootstrapRelease.packages(backend)); err != nil {
+			return err
+		}
+	}
+	exe, err := a.engine(id)
+	if err != nil {
+		return err
+	}
+	if err := probeEngine(exe); err != nil {
+		return err
+	}
+	if backend != "cpu" {
+		output, err := readTool(exe, "--list-devices")
+		if err != nil || !hasGPUDevice(output) {
+			return fmt.Errorf("%s found no compatible GPU device; check the installed driver or run setup --backend cpu", backend)
+		}
+	}
+	if err := a.selectEngine(s, id); err != nil {
+		return err
+	}
+	success("Engine ready: " + id)
+	fmt.Println("Data:", a.root)
+	return nil
+}
+
+func hasGPUDevice(output string) bool {
+	for _, line := range strings.Split(output, "\n") {
+		if deviceMemoryPattern.MatchString(strings.TrimRight(line, "\r ")) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a app) selectEngine(s settings, id string) error {
+	if s.Engine == id {
+		return nil
+	}
+	s.Previous, s.Engine = s.Engine, id
+	return writeJSON(a.path("config", "settings.json"), s)
+}
+
+func engineDirectoryRemovable(path string) error {
+	name, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	attrs, err := syscall.GetFileAttributes(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if attrs&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0 || attrs&syscall.FILE_ATTRIBUTE_DIRECTORY == 0 {
+		return errors.New("engine directory must be an ordinary folder; unsetup will not remove a link")
+	}
+	return nil
+}
+
+func (a app) unsetup(yes bool) error {
+	dir := a.path("engines")
+	if err := engineDirectoryRemovable(dir); err != nil {
+		return err
+	}
+	s, err := a.settings()
+	if err != nil {
+		return err
+	}
+	if !yes && !confirm(fmt.Sprintf("Stop the Router and remove all engines in %s?", dir)) {
+		return errors.New("engine removal declined")
+	}
+	if err := a.stop(); err != nil {
+		return err
+	}
+	s.Engine, s.Previous = "", ""
+	if err := writeJSON(a.path("config", "settings.json"), s); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		return err
+	}
+	success("Engines removed. Models, settings and key are kept in " + a.root)
+	return nil
+}
+
+func engineLaunchError(binary string, err error) error {
+	var exitErr interface{ ExitCode() int }
+	if errors.As(err, &exitErr) && uint32(exitErr.ExitCode()) == 0xc0000135 {
+		for _, dll := range []string{"msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"} {
+			_, local := os.Stat(filepath.Join(filepath.Dir(binary), dll))
+			_, system := os.Stat(filepath.Join(os.Getenv("SystemRoot"), "System32", dll))
+			if errors.Is(local, os.ErrNotExist) && errors.Is(system, os.ErrNotExist) {
+				return fmt.Errorf("Microsoft Visual C++ x64 runtime is missing (%s). Install it once from https://aka.ms/vc14/vc_redist.x64.exe and retry", dll)
+			}
+		}
+	}
+	return fmt.Errorf("llama-server --help failed: %w", err)
+}

@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-const version = "0.2.0"
+const version = "0.3.0"
 const help = `llamactl [--data ABSOLUTE_PATH] COMMAND
 
   search [--limit N] [--urls] QUERY  Search Hugging Face GGUF repositories
@@ -24,6 +24,8 @@ const help = `llamactl [--data ABSOLUTE_PATH] COMMAND
   install OWNER/REPO FILE [ALIAS]    Download a public GGUF and register it
   import FILE [ALIAS]                Copy and register a local GGUF
   uninstall ALIAS                   Remove a model from this data directory
+  setup [--backend cpu|vulkan|cuda] Prepare the portable llama.cpp engine
+  unsetup [--yes]                   Remove engines, keeping models and settings
   update [--backend cpu|vulkan|cuda] [--tag TAG]
   rollback                          Select the preceding engine
   start [--yes] [--port PORT]        Start the original llama.cpp Router
@@ -121,7 +123,7 @@ func run(args []string) error {
 		if len(operands) > 1 || (len(operands) == 1 && operands[0] != "show" && operands[0] != "rotate") {
 			return errors.New("usage: key [show|rotate]")
 		}
-	case "start", "restart", "update":
+	case "start", "restart", "update", "setup", "unsetup":
 	default:
 		return fmt.Errorf("unknown command %q; see llamactl --help", command)
 	}
@@ -142,7 +144,30 @@ func run(args []string) error {
 		if err := a.requireStopped(); err != nil {
 			return err
 		}
-		return a.changeModel(command, operands)
+		if err := a.changeModel(command, operands); err != nil {
+			return err
+		}
+		if command == "install" {
+			s, err := a.settings()
+			if err == nil && s.Engine == "" {
+				fmt.Println("Run llamactl setup to prepare the engine.")
+			}
+		}
+		return nil
+	case "setup":
+		f := flag.NewFlagSet(command, flag.ContinueOnError)
+		backend := f.String("backend", "", "cpu, vulkan or cuda (defaults to selected backend or cpu)")
+		if err := parse(f, operands); err != nil {
+			return err
+		}
+		return a.setup(*backend)
+	case "unsetup":
+		f := flag.NewFlagSet(command, flag.ContinueOnError)
+		yes := f.Bool("yes", false, "confirm removal of engines")
+		if err := parse(f, operands); err != nil {
+			return err
+		}
+		return a.unsetup(*yes)
 	case "update":
 		f := flag.NewFlagSet(command, flag.ContinueOnError)
 		backend := f.String("backend", "", "cpu, vulkan or cuda (defaults to selected backend or cpu)")

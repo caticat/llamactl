@@ -206,7 +206,7 @@ func (a app) start(exe string, port int, yes bool) error {
 		if !yes && !confirm("Install the official Windows CPU engine?") {
 			return errors.New("engine installation declined")
 		}
-		if err := a.update("cpu", ""); err != nil {
+		if err := a.setup("cpu"); err != nil {
 			return err
 		}
 		s, err = a.settings()
@@ -215,7 +215,7 @@ func (a app) start(exe string, port int, yes bool) error {
 		}
 	}
 	if _, err := a.engine(s.Engine); err != nil {
-		return err
+		return fmt.Errorf("%w; run llamactl setup to restore the engine", err)
 	}
 	if _, err := a.key(false); err != nil {
 		return err
@@ -330,7 +330,7 @@ func (a app) serve() error {
 		}
 		cmd.Env = append(cmd.Env, value)
 	}
-	cmd.Env = append(cmd.Env, "LLAMA_CACHE="+a.path("cache", "llama"), "HF_HOME="+a.path("cache", "hf"))
+	cmd.Env = append(cmd.Env, "LLAMA_CACHE="+a.path("cache", "llama"), "HF_HOME="+a.path("cache", "hf"), "CUDA_CACHE_PATH="+a.path("cache", "cuda"))
 	err = cmd.Run()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

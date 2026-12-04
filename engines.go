@@ -69,25 +69,13 @@ func (a app) update(backend, tag string) error {
 	if runtime.GOARCH != "amd64" {
 		return errors.New("managed engine packages require Windows x64")
 	}
-	if backend == "" {
-		s, err := a.settings()
-		if err != nil {
-			return err
-		}
-		backend = "cpu"
-		if strings.HasSuffix(s.Engine, "-vulkan") {
-			backend = "vulkan"
-		}
-		if strings.HasSuffix(s.Engine, "-cuda-12.4") {
-			backend = "cuda"
-		}
+	s, err := a.settings()
+	if err != nil {
+		return err
 	}
-	switch backend {
-	case "cpu", "vulkan":
-	case "cuda":
-		backend = "cuda-12.4"
-	default:
-		return errors.New("backend must be cpu, vulkan or cuda")
+	backend, err = backendPackage(backend, s.Engine)
+	if err != nil {
+		return err
 	}
 	var releases []release
 	if tag != "" {
@@ -116,15 +104,8 @@ func (a app) update(backend, tag string) error {
 		if err := a.installEngine(id, assets); err != nil {
 			return err
 		}
-		s, err := a.settings()
-		if err != nil {
+		if err := a.selectEngine(s, id); err != nil {
 			return err
-		}
-		if s.Engine != id {
-			s.Previous, s.Engine = s.Engine, id
-			if err := writeJSON(a.path("config", "settings.json"), s); err != nil {
-				return err
-			}
 		}
 		success("Selected " + id + " (restart a running Router to use it)")
 		return nil
@@ -215,7 +196,7 @@ func probeEngine(binary string) error {
 	cmd.Dir = filepath.Dir(binary)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("llama-server --help failed: %w", err)
+		return engineLaunchError(binary, err)
 	}
 	for _, flag := range []string{"--models-dir", "--models-preset", "--models-max", "--api-key-file", "--fit", "--offline"} {
 		if !strings.Contains(string(out), flag) {
