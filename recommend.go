@@ -28,6 +28,18 @@ type modelCandidate struct {
 	Repo  string `json:"repo"`
 	File  string `json:"file"`
 	Bytes uint64 `json:"bytes"`
+	Tag   string `json:"tag,omitempty"`
+}
+
+func (m modelCandidate) category() (label, color string) {
+	switch strings.ToLower(m.Tag) {
+	case "reasoning":
+		return "Reasoning", magenta
+	case "coding":
+		return "Coding", yellow
+	default:
+		return "General", green
+	}
 }
 
 type modelCatalog struct {
@@ -154,16 +166,38 @@ func estimates(models []modelCandidate, free, reserve uint64) []estimatedFit {
 	return matches
 }
 
-func showEstimates(label string, sample memorySample, models []modelCandidate, reserve uint64) []estimatedFit {
+func showEstimates(label string, sample memorySample, models []modelCandidate, reserve uint64, showCmd bool) []estimatedFit {
 	heading(fmt.Sprintf("%s | %.1f GiB free (%s)", label, float64(sample.freeMiB)/1024, sample.source))
 	matches := estimates(models, sample.freeMiB, reserve)
 	if len(matches) == 0 {
-		fmt.Println("  No catalog model fits the current estimate.")
+		fmt.Println(styled(os.Stdout, dim, "  No catalog model fits the current estimate."))
+		return matches
+	}
+	memUnit := "VRAM"
+	if label == "CPU / RAM" {
+		memUnit = "RAM"
+	}
+	maxName := 0
+	for _, match := range matches {
+		if len(match.model.File) > maxName {
+			maxName = len(match.model.File)
+		}
 	}
 	for _, match := range matches {
-		fmt.Printf("  %s | %.1f GiB download, %.1f GiB estimated\n",
-			match.model.File, float64(match.model.Bytes)/(1<<30), float64(match.needMiB)/1024)
-		fmt.Printf("    llamactl install %s %s\n", match.model.Repo, match.model.File)
+		cat, catColor := match.model.category()
+		badge := styled(os.Stdout, catColor, fmt.Sprintf("%-11s", "["+cat+"]"))
+		name := styled(os.Stdout, bold, match.model.File) + strings.Repeat(" ", maxName-len(match.model.File))
+		dl := styled(os.Stdout, dim, fmt.Sprintf("%4.1f GiB dl", float64(match.model.Bytes)/(1<<30)))
+		estText := fmt.Sprintf("~%.1f GiB %s", float64(match.needMiB)/1024, memUnit)
+		estColor := green
+		if sample.freeMiB > 0 && match.needMiB*100 >= sample.freeMiB*85 {
+			estColor = yellow
+			estText += " (tight)"
+		}
+		fmt.Printf("  %s %s  %s  %s\n", badge, name, dl, styled(os.Stdout, estColor, estText))
+		if showCmd {
+			fmt.Println(styled(os.Stdout, dim, fmt.Sprintf("              llamactl install %s %s", match.model.Repo, match.model.File)))
+		}
 	}
 	return matches
 }
@@ -188,7 +222,7 @@ func (a app) recommend(args []string, m *menu) ([]string, error) {
 		return nil, err
 	}
 	heading(fmt.Sprintf("Model recommendations | catalog %d | selected backend: %s", catalog.Revision, selectedBackend(s.Engine)))
-	fmt.Println("Estimates use GGUF size + 25% plus headroom. Context, workload and drivers affect actual fit.")
+	fmt.Println(styled(os.Stdout, dim, "Estimates use GGUF size + 25% plus headroom. Context, workload and drivers affect actual fit."))
 	fmt.Println()
 	var picks []modelCandidate
 	seen := map[string]bool{}
@@ -218,9 +252,9 @@ func (a app) recommend(args []string, m *menu) ([]string, error) {
 			}
 		} else {
 			gpuShown = true
-			collect(showEstimates(gpu.name, gpu, catalog.Models, 1024))
+			collect(showEstimates(gpu.name, gpu, catalog.Models, 1024, m == nil))
 			if backend == "CPU" || backend == "none" {
-				fmt.Println("  GPU use requires a compatible Vulkan or CUDA engine.")
+				fmt.Println(styled(os.Stdout, yellow, "  GPU use requires a compatible Vulkan or CUDA engine."))
 			}
 		}
 		fmt.Println()
@@ -231,14 +265,15 @@ func (a app) recommend(args []string, m *menu) ([]string, error) {
 		if ram.source == "" {
 			warning("Windows did not report available system RAM.")
 		} else {
-			collect(showEstimates("CPU / RAM", ram, catalog.Models, 2048))
+			collect(showEstimates("CPU / RAM", ram, catalog.Models, 2048, m == nil))
 		}
 		fmt.Println()
 	}
 	if m != nil {
 		options := make([]string, 0, len(picks)+1)
 		for _, c := range picks {
-			options = append(options, fmt.Sprintf("Install %s (%.1f GiB)", c.File, float64(c.Bytes)/(1<<30)))
+			cat, _ := c.category()
+			options = append(options, fmt.Sprintf("[%s] %s (%.1f GiB)", cat, c.File, float64(c.Bytes)/(1<<30)))
 		}
 		refreshIndex := -1
 		if !*refresh {

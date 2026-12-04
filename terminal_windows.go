@@ -11,10 +11,13 @@ var getConsoleScreenBufferInfo = kernel.NewProc("GetConsoleScreenBufferInfo")
 var setConsoleMode = kernel.NewProc("SetConsoleMode")
 
 const (
-	cyan   = "36"
-	green  = "32"
-	yellow = "33"
-	red    = "31"
+	bold    = "1"
+	dim     = "90"
+	cyan    = "36"
+	green   = "32"
+	yellow  = "33"
+	red     = "31"
+	magenta = "35"
 )
 
 func styled(file *os.File, color, message string) string {

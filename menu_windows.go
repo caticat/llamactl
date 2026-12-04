@@ -100,24 +100,35 @@ func (m *menu) choose(title string, options []string, defaultIndex int) (int, er
 
 func (a app) menuSummary() string {
 	engine := "none"
+	engineColor := yellow
 	if s, err := a.settings(); err == nil && s.Engine != "" {
 		engine = selectedBackend(s.Engine)
+		engineColor = green
 	}
 	router := "Stopped"
+	routerColor := dim
 	if running, state, err := a.isRunning(); err == nil && running {
 		router = fmt.Sprintf("Running (%s/v1)", endpoint(state.Port))
+		routerColor = green
 	}
 	models := 0
 	if aliases, err := a.modelAliases(); err == nil {
 		models = len(aliases)
 	}
-	return fmt.Sprintf("Engine: %s | Router: %s | Models: %d", engine, router, models)
+	sep := styled(os.Stderr, dim, " | ")
+	return fmt.Sprintf("Engine: %s%sRouter: %s%sModels: %s",
+		styled(os.Stderr, engineColor, engine),
+		sep,
+		styled(os.Stderr, routerColor, router),
+		sep,
+		styled(os.Stderr, bold, strconv.Itoa(models)),
+	)
 }
 
 func (m *menu) command(a app) ([]string, error) {
 	for {
 		running, _, _ := a.isRunning()
-		fmt.Fprintln(m.out, styled(os.Stderr, yellow, a.menuSummary()))
+		fmt.Fprintln(m.out, a.menuSummary())
 		var actions [][]string
 		var labels []string
 		if running {
