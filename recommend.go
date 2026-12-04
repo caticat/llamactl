@@ -156,6 +156,8 @@ func (a app) recommend(args []string, m *menu) ([]string, error) {
 			}
 		}
 	}
+	backend := selectedBackend(s.Engine)
+	gpuShown := false
 	if !*cpu {
 		gpu := memorySample{"GPU", "manual budget", *vram}
 		if *vram == 0 {
@@ -166,43 +168,60 @@ func (a app) recommend(args []string, m *menu) ([]string, error) {
 			}
 		}
 		if gpu.freeMiB == 0 {
-			warning("GPU memory unavailable. Install a compatible GPU engine or supply --vram-mib for an estimate.")
+			if backend != "CPU" {
+				warning("GPU memory unavailable. Install a compatible GPU engine or supply --vram-mib for an estimate.")
+			}
 		} else {
+			gpuShown = true
 			collect(showEstimates(gpu.name, gpu, catalog.Models, 1024))
-			if backend := selectedBackend(s.Engine); backend == "CPU" || backend == "none" {
+			if backend == "CPU" || backend == "none" {
 				fmt.Println("  GPU use requires a compatible Vulkan or CUDA engine.")
 			}
 		}
 		fmt.Println()
 	}
-	ram := systemRAM()
-	if ram.source == "" {
-		warning("Windows did not report available system RAM.")
-	} else {
-		collect(showEstimates("CPU / RAM", ram, catalog.Models, 2048))
+	showCPU := *cpu || !gpuShown || backend == "CPU" || backend == "none"
+	if showCPU {
+		ram := systemRAM()
+		if ram.source == "" {
+			warning("Windows did not report available system RAM.")
+		} else {
+			collect(showEstimates("CPU / RAM", ram, catalog.Models, 2048))
+		}
+		fmt.Println()
 	}
-	fmt.Println()
-	if m != nil && len(picks) > 0 {
-		options := make([]string, len(picks))
-		for i, c := range picks {
-			options[i] = fmt.Sprintf("%s (%.1f GiB)", c.File, float64(c.Bytes)/(1<<30))
+	if m != nil {
+		options := make([]string, 0, len(picks)+1)
+		for _, c := range picks {
+			options = append(options, fmt.Sprintf("Install %s (%.1f GiB)", c.File, float64(c.Bytes)/(1<<30)))
 		}
-		index, err := m.choose("Install a recommended model now? (Enter skips)", options, -1)
-		if err != nil {
-			if errors.Is(err, errCancelled) {
-				return nil, nil
+		refreshIndex := -1
+		if !*refresh {
+			refreshIndex = len(options)
+			options = append(options, "Refresh model catalog from GitHub")
+		}
+		if len(options) > 0 {
+			index, err := m.choose("Next action (Enter returns to menu)", options, -1)
+			if err != nil {
+				if errors.Is(err, errCancelled) {
+					return nil, nil
+				}
+				return nil, err
 			}
-			return nil, err
-		}
-		chosen := picks[index]
-		installArgs, err := m.modelAlias([]string{chosen.Repo, chosen.File})
-		if err != nil {
-			if errors.Is(err, errCancelled) {
-				return nil, nil
+			if index == refreshIndex {
+				return a.recommend(append(append([]string{}, args...), "--refresh"), m)
 			}
-			return nil, err
+			chosen := picks[index]
+			installArgs, err := m.modelAlias([]string{chosen.Repo, chosen.File})
+			if err != nil {
+				if errors.Is(err, errCancelled) {
+					return nil, nil
+				}
+				return nil, err
+			}
+			return installArgs, nil
 		}
-		return installArgs, nil
+		return nil, nil
 	}
 	fmt.Println("Review the model's license before use. Installing a model is a separate command.")
 	return nil, nil

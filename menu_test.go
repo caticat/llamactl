@@ -89,4 +89,18 @@ func TestGroupedMenuAndAliasPrompt(t *testing.T) {
 	if err != nil || len(args) != 2 || !strings.Contains(out.String(), "qwen3-0-6b-q8_0") {
 		t.Fatalf("modelAlias = %v, err = %v, out = %q", args, err, out.String())
 	}
+
+	out.Reset()
+	m = testMenu("\n", &out)
+	keyArgs, err := m.complete("key", nil)
+	if err != nil || len(keyArgs) != 1 || keyArgs[0] != "show" {
+		t.Fatalf("default key action = %v, err = %v", keyArgs, err)
+	}
+
+	out.Reset()
+	m = testMenu("", &out)
+	recArgs, err := m.complete("recommend", nil)
+	if err != nil || len(recArgs) != 0 || out.Len() != 0 {
+		t.Fatalf("recommend should not show upfront prompt: %v %v %q", recArgs, err, out.String())
+	}
 }

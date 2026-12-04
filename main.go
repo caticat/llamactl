@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-var version = "0.4.8"
+var version = "0.4.9"
 
 const help = `llamactl [--data ABSOLUTE_PATH] COMMAND
 
@@ -222,14 +222,14 @@ func (a app) dispatch(exe string, m *menu, args []string) error {
 			return errors.New("stop this Router first")
 		}
 		if len(operands) == 0 {
-			operands, err = m.uninstallArgs(a)
+			operands, err = m.uninstallArgs(a, running)
 			if err != nil {
 				return err
 			}
 		}
 		restartAfter := false
 		if running {
-			choice, err := m.choose("Router must stop to remove this model.", []string{"Stop, remove model, and restart Router", "Stop and remove model (leave stopped)"}, 0)
+			choice, err := m.choose("Remove "+operands[0]+"? (Router must stop first)", []string{"Stop Router, remove model, and restart", "Stop Router and remove model (leave stopped)"}, -1)
 			if err != nil {
 				return err
 			}

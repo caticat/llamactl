@@ -336,7 +336,7 @@ func (m *menu) modelAlias(args []string) ([]string, error) {
 	return args, nil
 }
 
-func (m *menu) uninstallArgs(a app) ([]string, error) {
+func (m *menu) uninstallArgs(a app, running bool) ([]string, error) {
 	reg, err := a.registry()
 	if err != nil {
 		return nil, err
@@ -354,16 +354,18 @@ func (m *menu) uninstallArgs(a app) ([]string, error) {
 		return nil, err
 	}
 	alias := models[index]
-	_, err = m.choose("Remove the local model "+alias+"?", []string{"Remove model"}, -1)
-	if err != nil {
-		return nil, err
+	if !running {
+		_, err = m.choose("Remove the local model "+alias+"?", []string{"Remove model"}, -1)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return []string{alias}, nil
 }
 
 func (m *menu) keyArgs() ([]string, error) {
-	actions := []string{"path", "show", "rotate"}
-	index, err := m.choose("API key", []string{"Show key file location", "Print the existing key", "Rotate key (disconnects clients using the old key)"}, 0)
+	actions := []string{"show", "path", "rotate"}
+	index, err := m.choose("API key", []string{"Print the current API key (for client setup)", "Show key file location", "Rotate key (generate a new key; old key stops working)"}, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -373,27 +375,6 @@ func (m *menu) keyArgs() ([]string, error) {
 		}
 	}
 	return []string{actions[index]}, nil
-}
-
-func (m *menu) recommendArgs() ([]string, error) {
-	index, err := m.choose("Model recommendations", []string{"Use this PC's current free memory", "Show CPU recommendations only", "Refresh catalog and show recommendations", "Estimate for a custom GPU memory budget"}, 0)
-	if err != nil {
-		return nil, err
-	}
-	switch index {
-	case 1:
-		return []string{"--cpu"}, nil
-	case 2:
-		return []string{"--refresh"}, nil
-	case 3:
-		budget, err := m.required("Available GPU memory in MiB (for example 8192): ")
-		if err != nil {
-			return nil, err
-		}
-		return []string{"--vram-mib", budget}, nil
-	default:
-		return nil, nil
-	}
 }
 
 func (m *menu) complete(command string, args []string) ([]string, error) {
@@ -421,10 +402,6 @@ func (m *menu) complete(command string, args []string) ([]string, error) {
 	case "key":
 		if len(args) == 0 {
 			return m.keyArgs()
-		}
-	case "recommend":
-		if len(args) == 0 {
-			return m.recommendArgs()
 		}
 	}
 	return args, nil
