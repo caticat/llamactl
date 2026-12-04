@@ -50,8 +50,8 @@ Windows 11 x64 的 llama.cpp 管理器。直接管理原版 llama.cpp Router，�
   - 安装（`install`）或导入（`import`）新模型时**无需先停服**；若 Router 正在运行，交互模式会询问是否立即重启以加载新模型，命令行模式运行 `restart` 生效。
   - 删除模型（`uninstall`）在交互模式下会自动提示停止并重启 Router；命令行模式需先 `stop`。
 - **更新与切换引擎**：
-  - `update` 更新当前后端的 llama.cpp，`rollback` 切回上一版本，运行中的 Router 需 `restart` 生效。
-  - 切换 CPU / Vulkan / CUDA 重新运行 `setup` 即可（同后端已有引擎会自动复用）。
+  - `update` 更新当前后端的 llama.cpp（CUDA 会按当前驱动自动匹配兼容的最高版本），`rollback` 切回上一版本，运行中的 Router 需 `restart` 生效。
+  - 切换 CPU / Vulkan / CUDA，或在升级 NVIDIA 驱动后想启用更高版本 CUDA，直接重新运行 `setup`（或 `update`）再 `restart` 即可，**无需先 `unsetup`**（旧版引擎会保留用于 `rollback`；如需释放旧引擎磁盘空间再执行 `unsetup` 后重跑 `setup`）。
   - `self-update`（需先 `stop`）自动从 GitHub Releases 更新 `llamactl.exe`，旧版保留为 `llamactl.exe.previous`。
   - `recommend` 内置多系列主流模型（Qwen3、Qwen2.5-Coder、DeepSeek-R1-Distill、Gemma 3、Llama 3），并在本地缓存超过 7 天时自动静默检查更新（离线自动回退）；也可随时用 `recommend --refresh` 手动刷新。
 
