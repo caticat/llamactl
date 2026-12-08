@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 )
@@ -196,12 +197,87 @@ func hasGPUDevice(output string) bool {
 	return false
 }
 
+func isManagedUnder(target, root string) bool {
+	if target == "" {
+		return false
+	}
+	rel, err := filepath.Rel(root, target)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator))
+}
+
+func managedEngineFolder(target, enginesDir string) string {
+	if !isManagedUnder(target, enginesDir) {
+		return ""
+	}
+	rel, err := filepath.Rel(enginesDir, target)
+	if err != nil || rel == "." {
+		return ""
+	}
+	name, _, _ := strings.Cut(rel, string(os.PathSeparator))
+	return name
+}
+
+func (a app) pruneEngines(s settings) {
+	enginesDir := a.path("engines")
+	keep := map[string]bool{}
+	add := func(folder string) {
+		if folder != "" {
+			keep[folder] = true
+		}
+	}
+	if s.Engine != "" && !externalEngine(s.Engine) {
+		add(s.Engine)
+	}
+	if s.Previous != "" && !externalEngine(s.Previous) {
+		add(s.Previous)
+	}
+	if running, state, err := a.isRunning(); err == nil && running && state.Engine != "" && !externalEngine(state.Engine) {
+		add(state.Engine)
+	}
+	if s.Strata != nil {
+		add(managedEngineFolder(s.Strata.Directory, enginesDir))
+	}
+	if s.PreviousStrata != nil {
+		add(managedEngineFolder(s.PreviousStrata.Directory, enginesDir))
+	}
+	if s.Basalt != nil {
+		add(managedEngineFolder(s.Basalt.Executable, enginesDir))
+	}
+	if s.PreviousBasalt != nil {
+		add(managedEngineFolder(s.PreviousBasalt.Executable, enginesDir))
+	}
+	if s.Basalt != nil || s.PreviousBasalt != nil {
+		keep["uv-0.13.13"] = true
+	}
+	entries, err := os.ReadDir(enginesDir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if keep[name] || strings.HasPrefix(name, ".") {
+			continue
+		}
+		path := filepath.Join(enginesDir, name)
+		if err := engineDirectoryRemovable(path); err != nil {
+			continue
+		}
+		if err := os.RemoveAll(path); err != nil {
+			warning(err.Error())
+		}
+	}
+}
+
 func (a app) selectEngine(s settings, id string) error {
 	if s.Engine == id {
 		return nil
 	}
 	s.Previous, s.Engine = s.Engine, id
-	return writeJSON(a.path("config", "settings.json"), s)
+	if err := writeJSON(a.path("config", "settings.json"), s); err != nil {
+		return err
+	}
+	a.pruneEngines(s)
+	return nil
 }
 
 func (a app) unsetup(yes bool) error {
@@ -226,6 +302,18 @@ func (a app) unsetup(yes bool) error {
 		return err
 	}
 	s.Engine, s.Previous = "", ""
+	if s.Basalt != nil && (isManagedUnder(s.Basalt.Executable, dir) || isManagedUnder(s.Basalt.Python, dir)) {
+		s.Basalt = nil
+	}
+	if s.PreviousBasalt != nil && (isManagedUnder(s.PreviousBasalt.Executable, dir) || isManagedUnder(s.PreviousBasalt.Python, dir)) {
+		s.PreviousBasalt = nil
+	}
+	if s.Strata != nil && isManagedUnder(s.Strata.Directory, dir) {
+		s.Strata = nil
+	}
+	if s.PreviousStrata != nil && isManagedUnder(s.PreviousStrata.Directory, dir) {
+		s.PreviousStrata = nil
+	}
 	if err := writeJSON(a.path("config", "settings.json"), s); err != nil {
 		return err
 	}

@@ -27,7 +27,7 @@ func (s *strataSettings) validate() error {
 		return errors.New("run setup --engine strata with the installation directory and prepared profile path")
 	}
 	if !filepath.IsAbs(s.Directory) || !filepath.IsAbs(s.Profile) || !strings.EqualFold(filepath.Ext(s.Profile), ".json") {
-		return errors.New("Strata setup requires an absolute Terminal installation directory and JSON profile path")
+		return errors.New("Strata setup requires an absolute Terminal installation directory and JSON model profile path")
 	}
 	for _, file := range []string{s.python(), filepath.Join(s.Directory, "strata.py"), s.Profile} {
 
@@ -66,6 +66,7 @@ func (a app) setupStrata(directory, profile string) error {
 	if err != nil {
 		return err
 	}
+	old := s.Strata
 	s.Strata = configuration
 	args := append(strataArgs(s), "--plan", "--output", "json")
 	if _, err := readTool(configuration.python(), args...); err != nil {
@@ -73,10 +74,14 @@ func (a app) setupStrata(directory, profile string) error {
 	}
 	if s.Engine != strataEngine {
 		s.Previous, s.Engine = s.Engine, strataEngine
+	} else if old != nil && old.Directory != configuration.Directory {
+		s.Previous = strataEngine
+		s.PreviousStrata = old
 	}
 	if err := writeJSON(a.path("config", "settings.json"), s); err != nil {
 		return err
 	}
+	a.pruneEngines(s)
 	success("Selected Strata (experimental). Run start to launch it.")
 	return nil
 }

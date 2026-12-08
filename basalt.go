@@ -102,11 +102,15 @@ func (a app) setupBasaltWithPython(executable, model, python string) error {
 	}
 	if s.Engine != basaltEngine {
 		s.Previous, s.Engine = s.Engine, basaltEngine
+	} else if s.Basalt != nil && (s.Basalt.Executable != b.Executable || s.Basalt.Python != b.Python) {
+		s.Previous = basaltEngine
+		s.PreviousBasalt = s.Basalt
 	}
 	s.Basalt = &b
 	if err := writeJSON(a.path("config", "settings.json"), s); err != nil {
 		return err
 	}
+	a.pruneEngines(s)
 	success("Selected Basalt (experimental). Run start to launch it.")
 	return nil
 }

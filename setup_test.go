@@ -98,3 +98,29 @@ func TestUnsetupPreservesDurableData(t *testing.T) {
 		t.Fatal("model changed")
 	}
 }
+
+func TestPruneEnginesKeepsCurrentAndPreviousOnly(t *testing.T) {
+	a := newTestApp(t)
+	for _, name := range []string{"b100-cuda-12.4", "b200-cuda-12.4", "b300-cuda-12.4", "strata-0.2.28", "strata-0.2.29", "uv-0.13.13"} {
+		if err := os.MkdirAll(a.path("engines", name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := settings{
+		Engine:   "b300-cuda-12.4",
+		Previous: "b200-cuda-12.4",
+		Port:     8080,
+		Strata:   &strataSettings{Directory: a.path("engines", "strata-0.2.29"), Profile: "C:\\p.json"},
+	}
+	a.pruneEngines(s)
+	for _, kept := range []string{"b300-cuda-12.4", "b200-cuda-12.4", "strata-0.2.29"} {
+		if _, err := os.Stat(a.path("engines", kept)); err != nil {
+			t.Fatalf("expected %s to be kept: %v", kept, err)
+		}
+	}
+	for _, pruned := range []string{"b100-cuda-12.4", "strata-0.2.28", "uv-0.13.13"} {
+		if _, err := os.Stat(a.path("engines", pruned)); !os.IsNotExist(err) {
+			t.Fatalf("expected %s to be pruned, stat err = %v", pruned, err)
+		}
+	}
+}

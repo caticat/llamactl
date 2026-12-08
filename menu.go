@@ -285,23 +285,6 @@ func (m *menu) modelsSubmenu(engineID string) ([]string, error) {
 }
 
 func (m *menu) engineSubmenu(engineID string) ([]string, error) {
-	if externalEngine(engineID) {
-		actions := [][]string{
-			{"setup"},
-			{"rollback"},
-			{"unsetup"},
-		}
-		labels := []string{
-			tr("Switch engine or reconfigure (setup)", "切换引擎或重新配置 (setup)"),
-			tr("Roll back to previous engine (rollback)", "回滚到上一个引擎 (rollback)"),
-			tr("Remove managed engines and keep models/settings (unsetup)", "卸载受管引擎并保留模型和配置 (unsetup)"),
-		}
-		index, err := m.choose(tr("Engine", "引擎管理"), labels, -1)
-		if err != nil {
-			return nil, err
-		}
-		return actions[index], nil
-	}
 	actions := [][]string{
 		{"setup"},
 		{"update"},
@@ -309,12 +292,12 @@ func (m *menu) engineSubmenu(engineID string) ([]string, error) {
 		{"unsetup"},
 	}
 	labels := []string{
-		tr("Switch engine or backend (setup)", "切换引擎或后端：llama.cpp / Basalt / Strata (setup)"),
-		tr("Update to latest llama.cpp for current backend (update)", "升级当前后端到最新版 llama.cpp (update)"),
-		tr("Roll back to previous engine (rollback)", "回滚到上一个引擎 (rollback)"),
-		tr("Remove engines and keep models/settings (unsetup)", "卸载引擎并保留模型和配置 (unsetup)"),
+		tr("Switch engine or backend (setup)", "切换引擎或后端：llama.cpp / Strata / Basalt (setup)"),
+		tr("Update active engine to latest release (update)", "升级当前引擎到最新版本 (update)"),
+		tr("Roll back to previous engine or version (rollback)", "回滚到上一个引擎或上一版本 (rollback)"),
+		tr("Remove managed engines and keep models/settings (unsetup)", "卸载受管引擎并保留模型和配置 (unsetup)"),
 	}
-	index, err := m.choose(tr("Engine (llama.cpp)", "引擎管理 (llama.cpp)"), labels, -1)
+	index, err := m.choose(tr("Engine", "引擎管理"), labels, -1)
 	if err != nil {
 		return nil, err
 	}

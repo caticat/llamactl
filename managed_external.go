@@ -6,7 +6,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+)
+
+const (
+	strataRepo = "Niko1221/Strata"
+	basaltRepo = "jesdga95/basalt"
 )
 
 func (a app) managedZip(id, url, hash string, size int64, required ...string) (string, error) {
@@ -208,21 +214,9 @@ func (a app) guidedBasalt(m *menu) error {
 	if err != nil {
 		return err
 	}
-	venv := filepath.Join(dir, "python-env")
-	python := filepath.Join(venv, "Scripts", "python.exe")
-	ready := filepath.Join(venv, ".llamactl-ready")
-	if _, err := os.Stat(ready); err != nil {
-		uv := filepath.Join(tools, "uv.exe")
-		env := []string{"UV_PYTHON_INSTALL_DIR=" + filepath.Join(dir, "python-runtime"), "UV_CACHE_DIR=" + a.path("cache", "basalt-python")}
-		if err := runPreparation(dir, uv, env, "venv", "--allow-existing", "--python", "3.13", "--managed-python", venv); err != nil {
-			return err
-		}
-		if err := runPreparation(dir, uv, env, "pip", "install", "--python", python, "-r", filepath.Join(dir, "requirements.txt")); err != nil {
-			return err
-		}
-		if err := os.WriteFile(ready, []byte("ok\n"), 0600); err != nil {
-			return err
-		}
+	python, err := a.ensureBasaltPython(dir, tools)
+	if err != nil {
+		return err
 	}
 	if downloadModel {
 		if err := a.changeModel("install", []string{repo, file, alias}); err != nil {
@@ -230,6 +224,136 @@ func (a app) guidedBasalt(m *menu) error {
 		}
 	}
 	return a.setupBasaltWithPython(filepath.Join(dir, "bin", "basalt.exe"), model, python)
+}
+
+func (a app) ensureBasaltPython(dir, tools string) (string, error) {
+	venv := filepath.Join(dir, "python-env")
+	python := filepath.Join(venv, "Scripts", "python.exe")
+	ready := filepath.Join(venv, ".llamactl-ready")
+	if _, err := os.Stat(ready); err == nil {
+		return python, nil
+	}
+	uv := filepath.Join(tools, "uv.exe")
+	env := []string{"UV_PYTHON_INSTALL_DIR=" + filepath.Join(dir, "python-runtime"), "UV_CACHE_DIR=" + a.path("cache", "basalt-python")}
+	if err := runPreparation(dir, uv, env, "venv", "--allow-existing", "--python", "3.13", "--managed-python", venv); err != nil {
+		return "", err
+	}
+	if err := runPreparation(dir, uv, env, "pip", "install", "--python", python, "-r", filepath.Join(dir, "requirements.txt")); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(ready, []byte("ok\n"), 0600); err != nil {
+		return "", err
+	}
+	return python, nil
+}
+
+func fetchExternalRelease(repo, tag string) (release, error) {
+	var r release
+	if tag != "" {
+		if !versionName.MatchString(tag) {
+			return r, errors.New("invalid release tag")
+		}
+		err := getJSON("https://api.github.com/repos/"+repo+"/releases/tags/"+tag, &r)
+		return r, err
+	}
+	err := getJSON("https://api.github.com/repos/"+repo+"/releases/latest", &r)
+	return r, err
+}
+
+func findExternalAsset(r release, prefix, suffix string) (releaseAsset, string, error) {
+	for _, asset := range r.Assets {
+		if strings.HasPrefix(asset.Name, prefix) && strings.HasSuffix(asset.Name, suffix) {
+			hash, ok := strings.CutPrefix(asset.Digest, "sha256:")
+			if !ok {
+				return releaseAsset{}, "", fmt.Errorf("release asset %s has no SHA-256", asset.Name)
+			}
+			if !(artifact{asset.URL, hash, asset.Size}).valid() {
+				return releaseAsset{}, "", fmt.Errorf("invalid release metadata for %s", asset.Name)
+			}
+			return asset, hash, nil
+		}
+	}
+	return releaseAsset{}, "", fmt.Errorf("no matching Windows x64 package in release %s", r.Tag)
+}
+
+func (a app) updateStrata(tag string) error {
+	if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" {
+		return errors.New("experimental Strata support requires Windows x64")
+	}
+	s, err := a.settings()
+	if err != nil {
+		return err
+	}
+	if s.Strata == nil {
+		return errors.New("run setup --engine strata first")
+	}
+	r, err := fetchExternalRelease(strataRepo, tag)
+	if err != nil {
+		return err
+	}
+	asset, hash, err := findExternalAsset(r, "strata-control-", "-windows-x86_64.zip")
+	if err != nil {
+		return err
+	}
+	id := "strata-" + strings.TrimPrefix(r.Tag, "v")
+	if !versionName.MatchString(id) {
+		return errors.New("invalid engine ID")
+	}
+	dir, err := a.managedZip(id, asset.URL, hash, asset.Size, "strata.py", "setup.py", "python/python.exe")
+	if err != nil {
+		return err
+	}
+	if err := a.setupStrata(dir, s.Strata.Profile); err != nil {
+		return err
+	}
+	success("Updated Strata to " + r.Tag + " (restart a running Router to use it)")
+	return nil
+}
+
+func (a app) updateBasalt(tag string) error {
+	if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" {
+		return errors.New("experimental Basalt support requires Windows x64")
+	}
+	s, err := a.settings()
+	if err != nil {
+		return err
+	}
+	if s.Basalt == nil {
+		return errors.New("run setup --engine basalt first")
+	}
+	if _, err := basaltGPU(); err != nil {
+		return err
+	}
+	r, err := fetchExternalRelease(basaltRepo, tag)
+	if err != nil {
+		return err
+	}
+	asset, hash, err := findExternalAsset(r, "basalt-", "-windows-x64.zip")
+	if err != nil {
+		return err
+	}
+	id := "basalt-" + strings.TrimPrefix(r.Tag, "v")
+	if !versionName.MatchString(id) {
+		return errors.New("invalid engine ID")
+	}
+	dir, err := a.managedZip(id, asset.URL, hash, asset.Size, "bin/basalt.exe", "requirements.txt")
+	if err != nil {
+		return err
+	}
+	tools, err := a.managedZip("uv-0.13.13", "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-pc-windows-msvc.zip",
+		"b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a", 15732878, "uv.exe")
+	if err != nil {
+		return err
+	}
+	python, err := a.ensureBasaltPython(dir, tools)
+	if err != nil {
+		return err
+	}
+	if err := a.setupBasaltWithPython(filepath.Join(dir, "bin", "basalt.exe"), s.Basalt.Model, python); err != nil {
+		return err
+	}
+	success("Updated Basalt to " + r.Tag + " (restart a running Router to use it)")
+	return nil
 }
 
 func (a app) installStrata() (string, error) {

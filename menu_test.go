@@ -82,7 +82,7 @@ func TestGroupedMenuAndAliasPrompt(t *testing.T) {
 	if strings.Contains(text, "Next page") {
 		t.Fatalf("main menu should fit on one page:\n%s", text)
 	}
-	if !strings.Contains(text, "Engine (llama.cpp)") {
+	if !strings.Contains(text, "Engine (") && !strings.Contains(text, "Engine") {
 		t.Fatalf("expected Engine submenu in output:\n%s", text)
 	}
 

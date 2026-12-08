@@ -81,7 +81,7 @@
   - 安装（`install`）或导入（`import`）新模型时**无需先停服**；若 Router 正在运行，交互模式会询问是否立即重启以加载新模型，命令行模式运行 `restart` 生效。
   - 删除模型（`uninstall`）在交互模式下会自动提示停止并重启 Router；命令行模式需先 `stop`。
 - **更新与切换引擎**：
-  - `update` 更新当前后端的 llama.cpp（CUDA 会按当前驱动自动匹配兼容的最高版本），`rollback` 切回上一版本，运行中的 Router 需 `restart` 生效。
+  - `update` 升级当前激活的引擎（`llama.cpp`、`Strata` 或 `Basalt`，其中 `llama.cpp` CUDA 会按驱动自动匹配兼容的最高版本）；`rollback` 只保留**最近一份**上一引擎/版本用于回退，更早的旧版本会自动从 `data/engines/` 清理，避免长期占用大量磁盘空间。运行中的服务需 `restart` 生效。
   - 切换 CPU / Vulkan / CUDA，或在升级 NVIDIA 驱动后想启用更高版本 CUDA，直接重新运行 `setup`（或 `update`）再 `restart` 即可，**无需先 `unsetup`**（旧版引擎会保留用于 `rollback`；如需释放旧引擎磁盘空间再执行 `unsetup` 后重跑 `setup`）。
   - `self-update`（需先 `stop`）自动从 GitHub Releases 更新 `llamactl.exe`，旧版保留为 `llamactl.exe.previous`。
   - `recommend` 内置多系列主流模型（Qwen3、Qwen2.5-Coder、DeepSeek-R1-Distill、Gemma 3、Llama 3），并在本地缓存超过 7 天时自动静默检查更新（离线自动回退）；也可随时用 `recommend --refresh` 手动刷新。
@@ -159,8 +159,13 @@ go build -trimpath -o dist/llamactl.exe .
 
 ## Windows x64 上的实验性引擎（Basalt 与 Strata）
 
-在 Windows x64 运行 `setup` 时，除 `llama.cpp` 外还可以选择 **Strata** 或 **Basalt**。三者共用同一套本机端口、API 密钥、`start` / `status` / `stop` 启停流程及统一模型清单（`list` / `import` / `uninstall`）：
+在 Windows x64 运行 `setup` 时，除 `llama.cpp` 外还可以选择 **Strata** 或 **Basalt**。三者共用同一套运维命令（`start`、`stop`、`restart`、`status`、`key`、`update [--tag TAG]`、`rollback`、`unsetup`）及统一模型清单（`list`、`import`、`uninstall`）：
 
-- **Strata**：自动下载官方 Strata Terminal 到 `data/engines/`，进入模型准备界面（或复用已登记别名 / JSON 配置），通过 `serve --plan` 预检后以本机监听与离线模式启动，自动使用 `llamactl` 的 API 密钥。命令行等价：`setup --engine strata --dir PATH --profile PATH`。详见 [Strata Terminal 文档](https://github.com/Niko1221/Strata/blob/main/docs/TERMINAL.md)。
+- **Strata**：自动下载官方 Strata Terminal 到 `data/engines/`，进入模型准备界面（或复用已登记别名 / JSON 配置），通过 `serve --plan` 预检后以本机监听与离线模式启动，自动使用 `llamactl` 的 API 密钥。命令行等价：`setup --engine strata --dir PATH --model PATH`。详见 [Strata Terminal 文档](https://github.com/Niko1221/Strata/blob/main/docs/TERMINAL.md)。
 - **Basalt**（需要 NVIDIA Blackwell 50 系显卡，计算能力 12.0+）：自动下载官方 Basalt 程序并在 `data/engines/` 下建立隔离的 `uv` Python 环境，下载或复用 `.basalt` 模型包后监听本机并使用 `llamactl` 的密钥文件。命令行等价：`setup --engine basalt --exe PATH --model PATH`。详见 [Basalt 平台说明](https://github.com/jesdga95/basalt/blob/main/docs/platforms.md)。
-- **统一模型清单**：`import` 同时支持 GGUF、`.basalt` 模型包和 Strata JSON 配置；`install OWNER/REPO FILE` 也支持直接下载 Hugging Face 上发布的 `.basalt` 包。`uninstall` 外部导入条目时仅移除登记、保留原文件。`search` 与 `recommend` 仍面向 `llama.cpp` 的 GGUF 模型；随时重新运行 `setup` 即可切回 `llama.cpp`。
+
+### 三种引擎的生态差异说明
+
+- **完全统一的运维与升级**：`start` / `stop` / `status` / `key` / `update [--tag TAG]` / `rollback` / `unsetup` 在三者上体验一致（`rollback` 同时支持跨引擎切回与同引擎版本回滚）。
+- **模型管理**：`import` 统一支持 GGUF、`.basalt` 模型包与 Strata JSON 配置；`install OWNER/REPO FILE` 支持 Hugging Face 上的 GGUF 与 `.basalt` 包；`uninstall` 外部导入条目时仅移除登记、保留原文件。
+- **模型发现与多模型切换**：`recommend` 和 `search` 面向 `llama.cpp` 的 GGUF 生态；Strata 通过自带安装器准备模型（在 `setup` 中选择）。`llama.cpp` 支持单次启动自动按别名切换多模型，而 `Basalt` 和 `Strata` 每次启动绑定单个模型/配置（需通过 `setup` 切换后 `restart` 生效）。随时运行 `setup` 即可在三种引擎间切换。

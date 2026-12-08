@@ -16,7 +16,7 @@ import (
 	"strings"
 )
 
-var version = "0.5.0"
+var version = "0.5.1"
 
 const help = `llamactl [--data ABSOLUTE_PATH] [--lang en|zh] COMMAND
 
@@ -38,12 +38,12 @@ Models
   uninstall ALIAS                                Remove a local model
   search [--limit N] [--urls] QUERY              Search Hugging Face GGUF repositories
 
-Engine (llama.cpp)
+Engine
   setup [--backend cpu|vulkan|cuda]              Prepare or switch the llama.cpp backend
-  update [--tag TAG]                             Update llama.cpp for the current backend
-  rollback                                       Switch back to the previous engine
-  setup --engine basalt --exe PATH --model PATH   Experimental Windows x64
-  setup --engine strata --dir PATH --profile PATH Experimental Windows x64
+  update [--tag TAG]                             Update the active engine (llama.cpp, Strata, Basalt)
+  rollback                                       Switch back to the previous engine or version
+  setup --engine basalt --exe PATH --model PATH  Configure Basalt (experimental Windows x64)
+  setup --engine strata --dir PATH --model PATH  Configure Strata (experimental Windows x64)
   unsetup [--yes]                                Remove engines and keep models/settings
 
 Settings & updates
@@ -73,12 +73,12 @@ const helpZH = `llamactl [--data 绝对路径] [--lang en|zh] 命令
   uninstall ALIAS                                删除本地模型
   search [--limit N] [--urls] QUERY              搜索 Hugging Face GGUF 仓库
 
-引擎管理 (llama.cpp)
+引擎管理
   setup [--backend cpu|vulkan|cuda]              准备或切换 llama.cpp 后端
-  update [--tag TAG]                             升级当前后端到最新版 llama.cpp
-  rollback                                       回滚到上一版 llama.cpp 引擎
+  update [--tag TAG]                             升级当前引擎到最新版（llama.cpp / Strata / Basalt）
+  rollback                                       回滚到上一个引擎或上一版本
   setup --engine basalt --exe PATH --model PATH  配置 Basalt 引擎（Windows x64 实验性）
-  setup --engine strata --dir PATH --profile PATH 配置 Strata 引擎（Windows x64 实验性）
+  setup --engine strata --dir PATH --model PATH  配置 Strata 引擎（Windows x64 实验性）
   unsetup [--yes]                                卸载引擎并保留模型和配置
 
 工具设置与更新
@@ -97,8 +97,8 @@ func printHelp() {
 		switch {
 		case strings.HasPrefix(line, "llamactl "):
 			fmt.Println(styled(os.Stdout, bold, line))
-		case line == "Run & connect" || line == "Models" || line == "Engine (llama.cpp)" || line == "Settings & updates" ||
-			line == "启停与连接" || line == "模型管理" || line == "引擎管理 (llama.cpp)" || line == "工具设置与更新":
+		case line == "Run & connect" || line == "Models" || line == "Engine" || line == "Settings & updates" ||
+			line == "启停与连接" || line == "模型管理" || line == "引擎管理" || line == "工具设置与更新":
 			fmt.Println(styled(os.Stdout, cyan, line))
 		case strings.HasPrefix(line, "  "):
 			if idx := strings.Index(line, "   "); idx > 2 {
@@ -118,11 +118,13 @@ func printHelp() {
 
 type app struct{ root string }
 type settings struct {
-	Engine   string
-	Previous string
-	Port     int
-	Strata   *strataSettings `json:",omitempty"`
-	Basalt   *basaltSettings `json:",omitempty"`
+	Engine         string
+	Previous       string
+	Port           int
+	Strata         *strataSettings `json:",omitempty"`
+	PreviousStrata *strataSettings `json:",omitempty"`
+	Basalt         *basaltSettings `json:",omitempty"`
+	PreviousBasalt *basaltSettings `json:",omitempty"`
 }
 
 func main() {
@@ -339,8 +341,7 @@ func (a app) dispatch(exe string, m *menu, args []string) error {
 		family := f.String("engine", "llama.cpp", "llama.cpp, strata or basalt")
 		binary := f.String("exe", "", "absolute path to the engine executable")
 		directory := f.String("dir", "", "absolute path to the Strata Terminal installation")
-		profile := f.String("profile", "", "Strata profile path or registered alias")
-		model := f.String("model", "", "Basalt pack path or registered alias")
+		model := f.String("model", "", "model pack, Strata profile path, or registered alias")
 		backend := f.String("backend", "", "cpu, vulkan or cuda (defaults to selected backend or cpu)")
 		if err := parse(f, operands); err != nil {
 			return err
@@ -380,20 +381,20 @@ func (a app) dispatch(exe string, m *menu, args []string) error {
 			}
 		}
 		if *family == "strata" {
-			if *backend != "" || *model != "" || *binary != "" {
-				return errors.New("Strata setup accepts --dir and --profile")
+			if *backend != "" || *binary != "" {
+				return errors.New("Strata setup accepts --dir and --model")
 			}
 			if *directory == "" {
-				if *profile == "" {
+				if *model == "" {
 					if m != nil {
 						return a.guidedStrata(m)
 					}
-					return errors.New("run setup in a terminal or supply a Strata --profile")
+					return errors.New("run setup in a terminal or supply Strata --model")
 				}
 				if err := a.requireStopped(); err != nil {
 					return err
 				}
-				if _, err := a.resolveEngineModel(*profile, strataEngine); err != nil {
+				if _, err := a.resolveEngineModel(*model, strataEngine); err != nil {
 					return err
 				}
 				*directory, err = a.installStrata()
@@ -401,10 +402,10 @@ func (a app) dispatch(exe string, m *menu, args []string) error {
 					return err
 				}
 			}
-			return a.setupStrata(*directory, *profile)
+			return a.setupStrata(*directory, *model)
 		}
 		if *family == "basalt" {
-			if *backend != "" || *profile != "" || *directory != "" {
+			if *backend != "" || *directory != "" {
 				return errors.New("Basalt setup accepts --exe and --model")
 			}
 			if *binary == "" && *model == "" && m != nil {
@@ -412,7 +413,7 @@ func (a app) dispatch(exe string, m *menu, args []string) error {
 			}
 			return a.setupBasalt(*binary, *model)
 		}
-		if *family != "llama.cpp" || *binary != "" || *model != "" || *profile != "" || *directory != "" {
+		if *family != "llama.cpp" || *binary != "" || *model != "" || *directory != "" {
 			return errors.New("invalid setup engine options")
 		}
 		if m != nil && len(operands) == 0 {
@@ -452,18 +453,7 @@ func (a app) dispatch(exe string, m *menu, args []string) error {
 		}
 		return a.update(*tag)
 	case "rollback":
-		s, err := a.settings()
-		if err != nil {
-			return err
-		}
-		if s.Previous == "" {
-			return errors.New("no preceding engine")
-		}
-		if _, err := a.engine(s.Previous); err != nil {
-			return err
-		}
-		s.Engine, s.Previous = s.Previous, s.Engine
-		return writeJSON(a.path("config", "settings.json"), s)
+		return a.rollback()
 	case "start", "restart":
 		f := flag.NewFlagSet(command, flag.ContinueOnError)
 		yes := f.Bool("yes", false, "install the CPU engine if missing")

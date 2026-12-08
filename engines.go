@@ -153,6 +153,53 @@ func (r release) resolveBackend(family string, maxCUDA [2]int, hasMaxCUDA bool) 
 	return r.resolveBackendFor(runtime.GOOS, runtime.GOARCH, family, maxCUDA, hasMaxCUDA)
 }
 
+func (a app) rollback() error {
+	s, err := a.settings()
+	if err != nil {
+		return err
+	}
+	if s.Previous == "" {
+		return errors.New("no preceding engine")
+	}
+	if s.Previous == s.Engine && s.Engine == strataEngine {
+		if s.PreviousStrata == nil {
+			return errors.New("no preceding engine")
+		}
+		if err := s.PreviousStrata.validate(); err != nil {
+			return err
+		}
+		s.Strata, s.PreviousStrata = s.PreviousStrata, s.Strata
+		if err := writeJSON(a.path("config", "settings.json"), s); err != nil {
+			return err
+		}
+		success("Rolled back Strata to " + filepath.Base(s.Strata.Directory) + " (restart a running Router to use it)")
+		return nil
+	}
+	if s.Previous == s.Engine && s.Engine == basaltEngine {
+		if s.PreviousBasalt == nil {
+			return errors.New("no preceding engine")
+		}
+		if err := s.PreviousBasalt.validate(); err != nil {
+			return err
+		}
+		s.Basalt, s.PreviousBasalt = s.PreviousBasalt, s.Basalt
+		if err := writeJSON(a.path("config", "settings.json"), s); err != nil {
+			return err
+		}
+		success("Rolled back Basalt to " + filepath.Base(filepath.Dir(filepath.Dir(s.Basalt.Executable))) + " (restart a running Router to use it)")
+		return nil
+	}
+	if _, err := a.engine(s.Previous); err != nil {
+		return err
+	}
+	s.Engine, s.Previous = s.Previous, s.Engine
+	if err := writeJSON(a.path("config", "settings.json"), s); err != nil {
+		return err
+	}
+	success("Rolled back engine to " + s.Engine + " (restart a running Router to use it)")
+	return nil
+}
+
 func (a app) engine(id string) (string, error) {
 	if id == strataEngine {
 		s, err := a.settings()
@@ -196,8 +243,11 @@ func (a app) update(tag string) error {
 	if err != nil {
 		return err
 	}
-	if externalEngine(s.Engine) {
-		return fmt.Errorf("update %s through its upstream release and register it again with setup --engine %s", s.Engine, s.Engine)
+	if s.Engine == strataEngine {
+		return a.updateStrata(tag)
+	}
+	if s.Engine == basaltEngine {
+		return a.updateBasalt(tag)
 	}
 	family, err := backendFamily("", s.Engine)
 	if err != nil {
