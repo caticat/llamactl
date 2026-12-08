@@ -100,7 +100,7 @@
 | **模型管理** | `recommend [--refresh] [--cpu \| --vram-mib N]` | 按当前空闲显存/内存推荐模型（交互模式可直接一键安装） |
 | | `install OWNER/REPO FILE [ALIAS]` | 下载并注册单文件 GGUF（默认别名自动规范化） |
 | | `list` / `import FILE [ALIAS]` / `uninstall ALIAS` | 查看、导入本地 GGUF 或删除本地模型 |
-| | `search [--limit N] [--urls] QUERY` | 搜索 Hugging Face GGUF 仓库（交互模式可按编号直接安装） |
+| | `search [--limit N] [--urls] QUERY` | 搜索 Hugging Face GGUF 仓库。终端每页 20 条，n/p 翻页，按编号安装。管道或重定向自动输出全部匹配结果，可用 --limit 限制总条数。 |
 | **引擎管理** | `setup [--backend cpu\|vulkan\|cuda]` | 准备或切换 llama.cpp 后端（直链基线包，免 GitHub API 限流） |
 | | `update [--tag TAG]` / `rollback` | 升级当前后端的 llama.cpp 或回滚到上一版本 |
 | | `unsetup [--yes]` | 停止服务并移除引擎与引擎缓存，保留模型和配置 |

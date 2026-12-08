@@ -102,7 +102,7 @@ Running without arguments opens the interactive menu in a console, or prints hel
 | **Models** | `recommend [--refresh] [--cpu \| --vram-mib N]` | Suggest models for your VRAM/RAM (pick by number to install in interactive mode) |
 | | `install OWNER/REPO FILE [ALIAS]` | Download and register a single-file GGUF (default alias auto-sanitized) |
 | | `list` / `import FILE [ALIAS]` / `uninstall ALIAS` | List local models, import a local GGUF, or remove a model |
-| | `search [--limit N] [--urls] QUERY` | Search Hugging Face GGUF repos (pick by number to install in interactive mode) |
+| | `search [--limit N] [--urls] QUERY` | Search Hugging Face GGUF repos. In a terminal, use n/p for 20-result pages and select by number to install. Piped output streams all matches unless --limit sets a total cap. |
 | **Engine (llama.cpp)** | `setup [--backend cpu\|vulkan\|cuda]` | Prepare or switch backend (direct baseline download, no GitHub API rate limit) |
 | | `update [--tag TAG]` / `rollback` | Update `llama.cpp` for current backend, or roll back to the previous version |
 | | `unsetup [--yes]` | Stop Router and remove engines/engine cache while keeping models and config |

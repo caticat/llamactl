@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"net/url"
@@ -11,7 +10,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 )
 
@@ -76,81 +74,6 @@ func validateFilename(name string) error {
 		return errors.New("expected a single-file text GGUF (split models and projectors are unsupported)")
 	}
 	return nil
-}
-
-func search(args []string, m *menu) (string, error) {
-	f := flag.NewFlagSet("search", flag.ContinueOnError)
-	limit := f.Int("limit", 10, "maximum number of results")
-	urls := f.Bool("urls", false, "show full repository URLs instead of IDs")
-	if err := f.Parse(args); err != nil {
-		return "", err
-	}
-	query := strings.TrimSpace(strings.Join(f.Args(), " "))
-	if query == "" {
-		return "", errors.New("usage: search [--limit N] [--urls] QUERY")
-	}
-	if *limit < 1 || *limit > 50 {
-		return "", errors.New("search limit must be between 1 and 50")
-	}
-	names, err := searchRepositories(query, *limit)
-	if err != nil {
-		return "", err
-	}
-	if len(names) == 0 {
-		fmt.Println(styled(os.Stdout, dim, tr("No matching GGUF repositories", "未找到匹配的 GGUF 仓库")))
-		return "", nil
-	}
-	heading(fmt.Sprintf(tr("Hugging Face GGUF | %d results", "Hugging Face GGUF 搜索结果 | 共 %d 条"), len(names)))
-	if m != nil && !*urls {
-		for i, name := range names {
-			fmt.Printf(" %s %s\n", styled(os.Stdout, cyan, fmt.Sprintf("%2d.", i+1)), name)
-		}
-		fmt.Fprintln(m.out, styled(os.Stderr, dim, tr("  0. Cancel", "  0. 返回")))
-		for {
-			value, err := m.input(fmt.Sprintf(tr("Install from repository [1-%d] (Enter returns): ", "输入编号进入安装 [1-%d]（直接回车返回）: "), len(names)))
-			if err != nil {
-				if errors.Is(err, errCancelled) {
-					return "", nil
-				}
-				return "", err
-			}
-			switch strings.ToLower(value) {
-			case "", "0", "q":
-				return "", nil
-			default:
-				index, err := strconv.Atoi(value)
-				if err == nil && index >= 1 && index <= len(names) {
-					return names[index-1], nil
-				}
-			}
-			fmt.Fprintln(m.out, tr("Choose one of the listed options.", "请输入列表中的有效编号。"))
-		}
-	}
-	width := terminalWidth()
-	for _, name := range names {
-		if *urls {
-			name = hf + "/" + name
-		}
-		printRepository(name, width)
-	}
-	fmt.Println()
-	fmt.Println(styled(os.Stdout, dim, tr("For hardware-based suggestions, run llamactl recommend.", "如需按本机硬件推荐模型，请运行 llamactl recommend。")))
-	return "", nil
-}
-
-func searchRepositories(query string, limit int) ([]string, error) {
-	q := url.Values{"search": {query}, "filter": {"gguf"}, "limit": {strconv.Itoa(limit)}}
-	var models []struct{ ID string }
-	if err := getJSON(hf+"/api/models?"+q.Encode(), &models); err != nil {
-		return nil, err
-	}
-	names := make([]string, 0, len(models))
-	for _, model := range models {
-		if repoPattern.MatchString(model.ID) {
-			names = append(names, model.ID)
-		}
-	}
-	return names, nil
 }
 
 func hubArtifact(repo, name string) (artifact, error) {

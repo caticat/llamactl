@@ -378,18 +378,14 @@ func (m *menu) installArgs(args []string) ([]string, error) {
 		if repoPattern.MatchString(query) {
 			args = []string{query}
 		} else {
-			repos, err := searchRepositories(query, 10)
+			repo, err := browseRepositories(newRepositorySearch(query, 0), m, false)
 			if err != nil {
 				return nil, err
 			}
-			if len(repos) == 0 {
-				return nil, errors.New("no matching GGUF repositories")
+			if repo == "" {
+				return nil, errCancelled
 			}
-			index, err := m.choose(tr("Select a repository", "选择一个仓库"), repos, -1)
-			if err != nil {
-				return nil, err
-			}
-			args = []string{repos[index]}
+			args = []string{repo}
 		}
 	}
 	repo := args[0]
