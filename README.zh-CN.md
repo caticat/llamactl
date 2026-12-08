@@ -156,3 +156,11 @@ go build -trimpath -o dist/llamactl.exe .
 ```
 
 [实现规格](SPEC.md) · [模型推荐目录](recommendations.json) · [MIT 许可证](LICENSE)
+
+## Windows x64 上的实验性引擎（Basalt 与 Strata）
+
+在 Windows x64 运行 `setup` 时，除 `llama.cpp` 外还可以选择 **Strata** 或 **Basalt**。三者共用同一套本机端口、API 密钥、`start` / `status` / `stop` 启停流程及统一模型清单（`list` / `import` / `uninstall`）：
+
+- **Strata**：自动下载官方 Strata Terminal 到 `data/engines/`，进入模型准备界面（或复用已登记别名 / JSON 配置），通过 `serve --plan` 预检后以本机监听与离线模式启动，自动使用 `llamactl` 的 API 密钥。命令行等价：`setup --engine strata --dir PATH --profile PATH`。详见 [Strata Terminal 文档](https://github.com/Niko1221/Strata/blob/main/docs/TERMINAL.md)。
+- **Basalt**（需要 NVIDIA Blackwell 50 系显卡，计算能力 12.0+）：自动下载官方 Basalt 程序并在 `data/engines/` 下建立隔离的 `uv` Python 环境，下载或复用 `.basalt` 模型包后监听本机并使用 `llamactl` 的密钥文件。命令行等价：`setup --engine basalt --exe PATH --model PATH`。详见 [Basalt 平台说明](https://github.com/jesdga95/basalt/blob/main/docs/platforms.md)。
+- **统一模型清单**：`import` 同时支持 GGUF、`.basalt` 模型包和 Strata JSON 配置；`install OWNER/REPO FILE` 也支持直接下载 Hugging Face 上发布的 `.basalt` 包。`uninstall` 外部导入条目时仅移除登记、保留原文件。`search` 与 `recommend` 仍面向 `llama.cpp` 的 GGUF 模型；随时重新运行 `setup` 即可切回 `llama.cpp`。

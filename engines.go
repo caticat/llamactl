@@ -154,6 +154,26 @@ func (r release) resolveBackend(family string, maxCUDA [2]int, hasMaxCUDA bool) 
 }
 
 func (a app) engine(id string) (string, error) {
+	if id == strataEngine {
+		s, err := a.settings()
+		if err != nil {
+			return "", err
+		}
+		if err := s.Strata.validate(); err != nil {
+			return "", err
+		}
+		return s.Strata.python(), nil
+	}
+	if id == basaltEngine {
+		s, err := a.settings()
+		if err != nil {
+			return "", err
+		}
+		if err := a.validateBasalt(s); err != nil {
+			return "", err
+		}
+		return s.Basalt.Executable, nil
+	}
 	if !versionName.MatchString(id) {
 		return "", errors.New("invalid engine version")
 	}
@@ -175,6 +195,9 @@ func (a app) update(tag string) error {
 	s, err := a.settings()
 	if err != nil {
 		return err
+	}
+	if externalEngine(s.Engine) {
+		return fmt.Errorf("update %s through its upstream release and register it again with setup --engine %s", s.Engine, s.Engine)
 	}
 	family, err := backendFamily("", s.Engine)
 	if err != nil {

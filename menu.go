@@ -122,10 +122,7 @@ func (a app) menuSummary() string {
 		router = fmt.Sprintf(tr("Running (%s/v1)", "运行中 (%s/v1)"), endpoint(state.Port))
 		routerColor = green
 	}
-	models := 0
-	if aliases, err := a.modelAliases(); err == nil {
-		models = len(aliases)
-	}
+	models := a.registeredModelCount()
 	sep := styled(os.Stderr, dim, " | ")
 	return fmt.Sprintf("%s %s%s%s %s%s%s %s",
 		tr("Engine:", "引擎:"),
@@ -142,14 +139,13 @@ func (a app) menuSummary() string {
 func (m *menu) command(a app) ([]string, error) {
 	for {
 		running, _, _ := a.isRunning()
+		engineID := ""
 		engine := "none"
 		if s, err := a.settings(); err == nil && s.Engine != "" {
+			engineID = s.Engine
 			engine = selectedBackend(s.Engine)
 		}
-		models := 0
-		if aliases, err := a.modelAliases(); err == nil {
-			models = len(aliases)
-		}
+		models := a.registeredModelCount()
 		fmt.Fprintln(m.out, a.menuSummary())
 		var actions [][]string
 		var labels []string
@@ -217,9 +213,9 @@ func (m *menu) command(a app) ([]string, error) {
 		var sub []string
 		switch picked[0] {
 		case "_models":
-			sub, err = m.modelsSubmenu()
+			sub, err = m.modelsSubmenu(engineID)
 		case "_engine":
-			sub, err = m.engineSubmenu()
+			sub, err = m.engineSubmenu(engineID)
 		case "_connect":
 			sub, err = m.connectSubmenu()
 		case "_settings":
@@ -235,7 +231,36 @@ func (m *menu) command(a app) ([]string, error) {
 	}
 }
 
-func (m *menu) modelsSubmenu() ([]string, error) {
+func (m *menu) modelsSubmenu(engineID string) ([]string, error) {
+	if engineID == basaltEngine || engineID == strataEngine {
+		name := "Strata"
+		if engineID == basaltEngine {
+			name = "Basalt"
+		}
+		actions := [][]string{
+			{"setup", "--engine", engineID},
+			{"list"},
+			{"import"},
+			{"uninstall"},
+			{"recommend"},
+			{"install"},
+			{"search"},
+		}
+		labels := []string{
+			fmt.Sprintf(tr("Prepare or switch %s model (setup --engine %s)", "准备或切换 %s 模型 (setup --engine %s)"), name, engineID),
+			tr("List registered models (list)", "查看已登记的模型 (list)"),
+			tr("Import a local model / pack / profile (import)", "导入本地模型 / 模型包 / 配置 (import)"),
+			tr("Remove or unregister a model (uninstall)", "删除或移除模型登记 (uninstall)"),
+			tr("Recommend GGUF models for llama.cpp (recommend)", "为 llama.cpp 推荐 GGUF 模型 (recommend)"),
+			tr("Install GGUF / .basalt from Hugging Face (install)", "从 Hugging Face 下载 GGUF / .basalt (install)"),
+			tr("Search Hugging Face GGUF repos (search)", "搜索 Hugging Face GGUF 仓库 (search)"),
+		}
+		index, err := m.choose(tr("Models", "模型管理"), labels, -1)
+		if err != nil {
+			return nil, err
+		}
+		return actions[index], nil
+	}
 	actions := [][]string{
 		{"recommend"},
 		{"install"},
@@ -248,7 +273,7 @@ func (m *menu) modelsSubmenu() ([]string, error) {
 		tr("Recommend & install a model (recommend)", "按显存/内存推荐并安装模型 (recommend)"),
 		tr("Install a model from Hugging Face (install)", "从 Hugging Face 搜索或安装模型 (install)"),
 		tr("List installed models (list)", "查看已安装的模型 (list)"),
-		tr("Import a local GGUF file (import)", "导入本地 GGUF 模型文件 (import)"),
+		tr("Import a local model (import)", "导入本地模型 (import)"),
 		tr("Remove a model (uninstall)", "删除本地模型 (uninstall)"),
 		tr("Search Hugging Face (search)", "搜索 Hugging Face 仓库 (search)"),
 	}
@@ -259,7 +284,24 @@ func (m *menu) modelsSubmenu() ([]string, error) {
 	return actions[index], nil
 }
 
-func (m *menu) engineSubmenu() ([]string, error) {
+func (m *menu) engineSubmenu(engineID string) ([]string, error) {
+	if externalEngine(engineID) {
+		actions := [][]string{
+			{"setup"},
+			{"rollback"},
+			{"unsetup"},
+		}
+		labels := []string{
+			tr("Switch engine or reconfigure (setup)", "切换引擎或重新配置 (setup)"),
+			tr("Roll back to previous engine (rollback)", "回滚到上一个引擎 (rollback)"),
+			tr("Remove managed engines and keep models/settings (unsetup)", "卸载受管引擎并保留模型和配置 (unsetup)"),
+		}
+		index, err := m.choose(tr("Engine", "引擎管理"), labels, -1)
+		if err != nil {
+			return nil, err
+		}
+		return actions[index], nil
+	}
 	actions := [][]string{
 		{"setup"},
 		{"update"},
@@ -267,9 +309,9 @@ func (m *menu) engineSubmenu() ([]string, error) {
 		{"unsetup"},
 	}
 	labels := []string{
-		tr("Prepare or switch backend: CPU / Vulkan / CUDA (setup)", "准备或切换后端：CPU / Vulkan / CUDA (setup)"),
+		tr("Switch engine or backend (setup)", "切换引擎或后端：llama.cpp / Basalt / Strata (setup)"),
 		tr("Update to latest llama.cpp for current backend (update)", "升级当前后端到最新版 llama.cpp (update)"),
-		tr("Roll back to previous llama.cpp engine (rollback)", "回滚到上一版 llama.cpp 引擎 (rollback)"),
+		tr("Roll back to previous engine (rollback)", "回滚到上一个引擎 (rollback)"),
 		tr("Remove engines and keep models/settings (unsetup)", "卸载引擎并保留模型和配置 (unsetup)"),
 	}
 	index, err := m.choose(tr("Engine (llama.cpp)", "引擎管理 (llama.cpp)"), labels, -1)
@@ -450,6 +492,12 @@ func (m *menu) uninstallArgs(a app, running bool) ([]string, error) {
 		return nil, err
 	}
 	alias := models[index]
+	if reg[alias].Path != "" {
+		if _, err := m.choose(tr("Unregister "+alias+" and keep its files?", "移除 "+alias+" 的登记并保留文件？"), []string{tr("Unregister", "移除登记")}, -1); err != nil {
+			return nil, err
+		}
+		return []string{alias}, nil
+	}
 	if !running {
 		_, err = m.choose(tr("Remove the local model "+alias+"?", "确认删除本地模型 "+alias+"？"), []string{tr("Remove model", "确认删除")}, -1)
 		if err != nil {
@@ -485,7 +533,7 @@ func (m *menu) complete(command string, args []string) ([]string, error) {
 		}
 	case "import":
 		if len(args) == 0 {
-			file, err := m.required(tr("Local GGUF path (Enter cancels): ", "本地 GGUF 文件路径（直接回车取消）: "))
+			file, err := m.required(tr("Local GGUF, Basalt pack or Strata profile path (Enter cancels): ", "本地 GGUF、Basalt 模型包或 Strata 配置路径（回车取消）: "))
 			if err != nil {
 				return nil, err
 			}

@@ -23,6 +23,8 @@ var reserved = regexp.MustCompile("^(con|prn|aux|nul|com[0-9]|lpt[0-9])$")
 type model struct {
 	Source string
 	SHA256 string
+	Format string `json:",omitempty"`
+	Path   string `json:",omitempty"`
 }
 
 type modelRegistry map[string]model
@@ -83,8 +85,10 @@ func hubArtifact(repo, name string) (artifact, error) {
 	if name != path.Clean(name) || !filepath.IsLocal(filepath.FromSlash(name)) || strings.ContainsAny(name, "\\:") {
 		return artifact{}, errors.New("invalid repository file path")
 	}
-	if err := validateFilename(name); err != nil {
-		return artifact{}, err
+	if !strings.EqualFold(path.Ext(name), ".basalt") {
+		if err := validateFilename(name); err != nil {
+			return artifact{}, err
+		}
 	}
 	var info struct{ SHA string }
 	if err := getJSON(hf+"/api/models/"+repo, &info); err != nil {
@@ -131,7 +135,10 @@ func (a app) modelAliases() ([]string, error) {
 		return nil, err
 	}
 	names := make([]string, 0, len(m))
-	for name := range m {
+	for name, item := range m {
+		if item.Format != "" {
+			continue
+		}
 		info, err := os.Lstat(a.modelPath(name))
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -148,6 +155,24 @@ func (a app) modelAliases() ([]string, error) {
 	return names, nil
 }
 
+func (a app) registeredModelCount() int {
+	m, err := a.registry()
+	if err != nil {
+		return 0
+	}
+	count := 0
+	for name, item := range m {
+		if item.Format != "" {
+			count++
+			continue
+		}
+		if info, err := os.Lstat(a.modelPath(name)); err == nil && info.Mode().IsRegular() {
+			count++
+		}
+	}
+	return count
+}
+
 func (a app) list() error {
 	m, err := a.registry()
 	if err != nil {
@@ -160,7 +185,16 @@ func (a app) list() error {
 	sort.Strings(names)
 	count := 0
 	for _, name := range names {
-		info, err := os.Lstat(a.modelPath(name))
+		item := m[name]
+		info, err := os.Stat(a.registeredPath(name, item))
+		if errors.Is(err, os.ErrNotExist) && item.Format != "" {
+			if count == 0 {
+				heading(tr("Local models", "本地模型"))
+			}
+			fmt.Printf("  %s  [%s] %s\n", styled(os.Stdout, bold, name), item.engine(), styled(os.Stdout, yellow, tr("(file missing)", "(文件缺失)")))
+			count++
+			continue
+		}
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
@@ -171,14 +205,18 @@ func (a app) list() error {
 			return fmt.Errorf("invalid model file for %s", name)
 		}
 		if count == 0 {
-			heading("Local models")
+			heading(tr("Local models", "本地模型"))
 		}
 		count++
-		fmt.Printf("  %s  %s\n", styled(os.Stdout, bold, name), styled(os.Stdout, cyan, fmt.Sprintf("%.1f GiB (%d MiB)", float64(info.Size())/(1<<30), info.Size()>>20)))
-		fmt.Println(styled(os.Stdout, dim, "    "+singleLine(m[name].Source)))
+		size := fmt.Sprintf("%.1f GiB (%d MiB)", float64(info.Size())/(1<<30), info.Size()>>20)
+		if item.Format == strataEngine {
+			size = fmt.Sprintf("profile file: %d bytes", info.Size())
+		}
+		fmt.Printf("  %s  [%s]  %s\n", styled(os.Stdout, bold, name), item.engine(), styled(os.Stdout, cyan, size))
+		fmt.Println(styled(os.Stdout, dim, "    "+singleLine(item.Source)))
 	}
 	if count == 0 {
-		fmt.Println(styled(os.Stdout, dim, "No local models"))
+		fmt.Println(styled(os.Stdout, dim, tr("No local models", "暂无本地模型")))
 	}
 	return nil
 }
@@ -193,11 +231,26 @@ func (a app) changeModel(command string, args []string) error {
 	index := a.path("config", "models.json")
 	if command == "uninstall" {
 		alias := strings.ToLower(args[0])
-		if _, ok := reg[alias]; !ok {
+		item, ok := reg[alias]
+		if !ok {
 			return errors.New("no registered model with that alias")
 		}
-		if err := os.Remove(a.modelPath(alias)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
+		if item.Path == "" {
+			path := a.registeredPath(alias, item)
+			if info, err := os.Stat(path); err == nil {
+				for other, entry := range reg {
+					if other == alias || entry.Path == "" {
+						continue
+					}
+					target, err := os.Stat(entry.Path)
+					if err == nil && os.SameFile(info, target) {
+						return fmt.Errorf("model file is still referenced by %s; unregister that alias first", other)
+					}
+				}
+			}
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
 		}
 		delete(reg, alias)
 		return writeJSON(index, reg)
@@ -207,8 +260,19 @@ func (a app) changeModel(command string, args []string) error {
 		name = args[1]
 	}
 	base := filepath.Base(name)
-	if err := validateFilename(base); err != nil {
-		return err
+	format := ""
+	switch strings.ToLower(filepath.Ext(base)) {
+	case ".basalt":
+		format = basaltEngine
+	case ".json":
+		if command == "import" {
+			format = strataEngine
+		}
+	}
+	if format == "" {
+		if err := validateFilename(base); err != nil {
+			return err
+		}
 	}
 	alias := defaultAlias(base)
 	if command == "import" && len(args) == 2 || command == "install" && len(args) == 3 {
@@ -217,14 +281,33 @@ func (a app) changeModel(command string, args []string) error {
 	if !validAlias(alias) {
 		return errors.New("supply an alias with up to 80 letters, digits, underscores or dashes")
 	}
-	dst := a.modelPath(alias)
+	if existing, ok := reg[alias]; ok && (existing.Format != "" || format != "") {
+		return fmt.Errorf("model alias already exists: %s", alias)
+	}
+	item := model{Format: format}
+	if command == "import" && format != "" {
+		path, err := filepath.Abs(name)
+		if err != nil {
+			return err
+		}
+		if err := checkExternalModel(path, format); err != nil {
+			return err
+		}
+		item.Path, item.Source = path, path
+		reg[alias] = item
+		if err := writeJSON(index, reg); err != nil {
+			return err
+		}
+		success("Registered " + alias + " (" + item.engine() + ")")
+		return nil
+	}
+	dst := a.registeredPath(alias, item)
 	if _, err := os.Lstat(dst); err == nil {
 		return fmt.Errorf("model path already exists: %s", alias)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	var staged string
-	var item model
 	if command == "install" {
 		art, err := hubArtifact(args[0], name)
 		if err != nil {
@@ -238,7 +321,7 @@ func (a app) changeModel(command string, args []string) error {
 		if err := art.fetch(staged); err != nil {
 			return err
 		}
-		item = model{args[0] + "/" + name, art.Hash}
+		item.Source, item.SHA256 = args[0]+"/"+name, art.Hash
 	} else {
 		src, err := os.Open(name)
 		if err != nil {
@@ -270,7 +353,11 @@ func (a app) changeModel(command string, args []string) error {
 		}
 		item = model{Source: "local import"}
 	}
-	if err := checkGGUF(staged); err != nil {
+	if format != "" {
+		if err := checkExternalModel(staged, format); err != nil {
+			return err
+		}
+	} else if err := checkGGUF(staged); err != nil {
 		return err
 	}
 	// Write registration first so a crash leaves at most an invisible pending entry.
@@ -317,6 +404,9 @@ func (a app) modelPreset() (string, error) {
 			return err
 		}
 		for _, name := range names {
+			if reg[name].Format != "" {
+				continue
+			}
 			model := a.modelPath(name)
 			info, err := os.Lstat(model)
 			if errors.Is(err, os.ErrNotExist) {

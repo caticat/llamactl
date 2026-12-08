@@ -140,10 +140,10 @@ func (a app) launchSupervisor(exe string, s settings, log *os.File) error {
 		case err := <-done:
 			return fmt.Errorf("Router exited: %v; see %s", err, log.Name())
 		case <-time.After(200 * time.Millisecond):
-			if a.ready(s.Port) {
+			if a.ready(s.Port, s.Engine) {
 				started = true
 				success(fmt.Sprintf(tr("Ready (%s)", "启动成功 (%s)"), s.Engine))
-				a.printConnectionInfo(s.Port)
+				a.printConnectionInfo(s.Port, s.Engine)
 				return nil
 			}
 		}

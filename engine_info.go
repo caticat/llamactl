@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -25,21 +26,29 @@ func (a app) versions() error {
 		if err != nil {
 			return err
 		}
-		output, err := readTool(executable, "--version")
+		args := []string{"--version"}
+		if s.Engine == strataEngine {
+			args = append([]string{filepath.Join(s.Strata.Directory, "strata.py")}, args...)
+		}
+		output, err := readTool(executable, args...)
 		if err != nil {
-			return fmt.Errorf("cannot read selected llama.cpp version: %w", err)
+			return fmt.Errorf("cannot read selected engine version: %w", err)
 		}
-		reported := false
-		for _, line := range strings.Split(output, "\n") {
-			line = strings.TrimSpace(line)
-			if value, ok := strings.CutPrefix(line, "version:"); ok {
-				fmt.Println(styled(os.Stdout, dim, "llama.cpp "), singleLine(strings.TrimSpace(value)))
-				reported = true
-				break
+		if externalEngine(s.Engine) {
+			fmt.Println(styled(os.Stdout, dim, "Engine    "), singleLine(strings.TrimSpace(output)))
+		} else {
+			reported := false
+			for _, line := range strings.Split(output, "\n") {
+				line = strings.TrimSpace(line)
+				if value, ok := strings.CutPrefix(line, "version:"); ok {
+					fmt.Println(styled(os.Stdout, dim, "llama.cpp "), singleLine(strings.TrimSpace(value)))
+					reported = true
+					break
+				}
 			}
-		}
-		if !reported {
-			return fmt.Errorf("selected llama-server did not report a version")
+			if !reported {
+				return fmt.Errorf("selected llama-server did not report a version")
+			}
 		}
 	}
 
@@ -162,6 +171,10 @@ func driverCUDAVersion() ([2]int, bool) {
 
 func selectedBackend(id string) string {
 	switch {
+	case id == strataEngine:
+		return "Strata"
+	case id == basaltEngine:
+		return "Basalt / CUDA"
 	case cudaBackendPattern.MatchString(id):
 		return "CUDA"
 	case strings.HasSuffix(id, "-vulkan"):
@@ -228,6 +241,12 @@ func errorHint(err error) string {
 		return tr(`Pick a single-file text .gguf quantization (e.g. Q4_K_M.gguf) without "-00001-of-" or "mmproj".`, `请选择单文件 .gguf 量化模型（如 Q4_K_M.gguf），暂不支持分片（-00001-of-）或 mmproj 文件。`)
 	case strings.Contains(msg, "invalid server.key"):
 		return tr(`Run "llamactl stop" then "llamactl key rotate" to generate a valid key.`, `请先执行 "llamactl stop"，再运行 "llamactl key rotate" 重新生成密钥。`)
+	case strings.Contains(msg, "Basalt requires a Blackwell GPU") || strings.Contains(msg, "Basalt requires an NVIDIA Blackwell GPU"):
+		return tr(`Basalt needs an NVIDIA RTX 50 (Blackwell) GPU. Run "llamactl setup" and choose llama.cpp or Strata instead.`, `Basalt 需要 NVIDIA RTX 50 系列（Blackwell）显卡；其他显卡请运行 "llamactl setup" 选择 llama.cpp 或 Strata。`)
+	case strings.Contains(msg, "Strata could not validate the prepared profile"):
+		return tr(`Re-run "llamactl setup" and prepare the Strata model profile again.`, `请重新运行 "llamactl setup" 并重新准备 Strata 模型配置。`)
+	case strings.Contains(msg, "through its upstream release and register it again"):
+		return tr(`Run "llamactl setup" to reconfigure or switch engines.`, `请运行 "llamactl setup" 重新配置或切换引擎。`)
 	case strings.Contains(msg, "dial tcp") || strings.Contains(msg, "no such host") || strings.Contains(msg, "TLS handshake") || strings.Contains(msg, "context deadline exceeded"):
 		return tr(`Check your internet connection or proxy settings and retry (interrupted downloads resume automatically).`, `请检查网络连接或代理设置后重试（中断的下载会自动断点续传）。`)
 	default:

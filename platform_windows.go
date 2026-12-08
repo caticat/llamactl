@@ -249,16 +249,20 @@ func (a app) launchSupervisor(exe string, s settings, log *os.File) error {
 	if err := writeJSON(a.statePath(), state); err != nil {
 		return err
 	}
-	deadline := time.Now().Add(25 * time.Second)
+	timeout := 25 * time.Second
+	if externalEngine(s.Engine) {
+		timeout = 5 * time.Minute
+	}
+	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		select {
 		case err := <-done:
 			return fmt.Errorf("Router exited: %v; see %s", err, log.Name())
 		case <-time.After(200 * time.Millisecond):
-			if a.ready(s.Port) {
+			if a.ready(s.Port, s.Engine) {
 				started = true
 				success(fmt.Sprintf(tr("Ready (%s)", "启动成功 (%s)"), s.Engine))
-				a.printConnectionInfo(s.Port)
+				a.printConnectionInfo(s.Port, s.Engine)
 				return nil
 			}
 		}
@@ -302,18 +306,43 @@ func (a app) serve() error {
 	args := []string{"--host", "127.0.0.1", "--port", strconv.Itoa(s.Port),
 		"--api-key-file", a.path("config", "server.key"), "--models-preset", a.path("runtime", "models.ini"), "--models-max", "1",
 		"--fit", "on", "--offline"}
+	var gpu string
+	if s.Engine == basaltEngine {
+		gpu, err = basaltGPU()
+		if err != nil {
+			return err
+		}
+		args = a.basaltArgs(s)
+	}
+	var strataKey string
+	if s.Engine == strataEngine {
+		args = strataArgs(s)
+		strataKey, err = a.key(false)
+		if err != nil {
+			return err
+		}
+	}
 	cmd := exec.Command(exe, args...)
 	cmd.Dir = filepath.Dir(exe)
+	if s.Engine == strataEngine {
+		cmd.Dir = s.Strata.Directory
+	}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	for _, value := range os.Environ() {
 		name, _, _ := strings.Cut(value, "=")
 		name = strings.ToUpper(name)
-		if strings.HasPrefix(name, "LLAMA_") || strings.HasPrefix(name, "HF_") || name == "GH_TOKEN" || name == "GITHUB_TOKEN" {
+		if strings.HasPrefix(name, "LLAMA_") || strings.HasPrefix(name, "HF_") || (gpu != "" && name == "CUDA_VISIBLE_DEVICES") || (strataKey != "" && (strings.HasPrefix(name, "STRATA_") || strings.HasPrefix(name, "PYTHON"))) || name == "GH_TOKEN" || name == "GITHUB_TOKEN" {
 			continue
 		}
 		cmd.Env = append(cmd.Env, value)
 	}
 	cmd.Env = append(cmd.Env, "LLAMA_CACHE="+a.path("cache", "llama"), "HF_HOME="+a.path("cache", "hf"), "CUDA_CACHE_PATH="+a.path("cache", "cuda"))
+	if gpu != "" {
+		cmd.Env = append(cmd.Env, "CUDA_VISIBLE_DEVICES="+gpu)
+	}
+	if strataKey != "" {
+		cmd.Env = append(cmd.Env, "STRATA_API_KEY="+strataKey, "PYTHONUTF8=1", "PYTHONNOUSERSITE=1")
+	}
 	err = cmd.Run()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

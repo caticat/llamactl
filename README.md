@@ -158,3 +158,11 @@ go build -trimpath -o dist/llamactl.exe .
 ```
 
 [Specification](SPEC.md) · [Model Catalog](recommendations.json) · [MIT License](LICENSE)
+
+## Experimental Engines on Windows x64 (Basalt & Strata)
+
+In `setup` on Windows x64, you can choose **Strata** or **Basalt** alongside `llama.cpp`. Both share the same loopback port, API key, `start` / `status` / `stop` lifecycle, and model registry (`list` / `import` / `uninstall`):
+
+- **Strata**: Downloads the official Strata Terminal into `data/engines/`, launches its interactive model preparation menu (or reuses a registered alias / JSON profile), validates via `serve --plan`, and starts in loopback offline mode with `llamactl`'s API key. CLI equivalent: `setup --engine strata --dir PATH --profile PATH`. See [Strata Terminal docs](https://github.com/Niko1221/Strata/blob/main/docs/TERMINAL.md).
+- **Basalt** (requires NVIDIA Blackwell GPU, compute capability 12.0+): Downloads the official Basalt binary and sets up an isolated `uv` Python environment under `data/engines/`, then downloads or reuses a `.basalt` pack and serves on loopback with `llamactl`'s API key file. CLI equivalent: `setup --engine basalt --exe PATH --model PATH`. See [Basalt platform guide](https://github.com/jesdga95/basalt/blob/main/docs/platforms.md).
+- **Shared model registry**: `import` accepts GGUF files, `.basalt` packs, and Strata JSON profiles; `install OWNER/REPO FILE` also accepts `.basalt` packs from Hugging Face. External imported entries keep their original files untouched on `uninstall` (only removing the registration). `search` and `recommend` remain tailored to GGUF for `llama.cpp`. Run `setup` at any time to switch back to `llama.cpp`.

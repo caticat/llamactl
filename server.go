@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -32,10 +33,21 @@ func (a app) requireStopped() error {
 	return errors.New("stop this Router first")
 }
 
-func (a app) printConnectionInfo(port int) {
+func (a app) printConnectionInfo(port int, engine string) {
 	fmt.Printf("%s %s\n", styled(os.Stdout, dim, "Base URL:"), styled(os.Stdout, cyan, endpoint(port)+"/v1"))
 	if key, err := a.key(false); err == nil {
 		fmt.Printf("%s %s\n", styled(os.Stdout, dim, "API Key: "), styled(os.Stdout, bold, key))
+	}
+	if externalEngine(engine) {
+		if s, err := a.settings(); err == nil {
+			switch {
+			case engine == basaltEngine && s.Basalt != nil && s.Basalt.Model != "":
+				fmt.Printf("%s %s\n", styled(os.Stdout, dim, tr("Model:   ", "当前模型:")), styled(os.Stdout, green, filepath.Base(s.Basalt.Model)))
+			case engine == strataEngine && s.Strata != nil && s.Strata.Profile != "":
+				fmt.Printf("%s %s\n", styled(os.Stdout, dim, tr("Profile: ", "当前配置:")), styled(os.Stdout, green, filepath.Base(s.Strata.Profile)))
+			}
+		}
+		return
 	}
 	if aliases, err := a.modelAliases(); err == nil {
 		if len(aliases) == 0 {
@@ -52,7 +64,7 @@ var loopbackClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-func (a app) ready(port int) bool {
+func (a app) ready(port int, engine string) bool {
 	key, err := os.ReadFile(a.path("config", "server.key"))
 	if err != nil {
 		return false
@@ -71,6 +83,14 @@ func (a app) ready(port int) bool {
 		if resp.StatusCode != http.StatusOK {
 			return false
 		}
+	}
+	if externalEngine(engine) {
+		resp, err := loopbackClient.Get(endpoint(port) + "/v1/models")
+		if err != nil {
+			return false
+		}
+		defer resp.Body.Close()
+		return resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden
 	}
 	return true
 }
@@ -94,7 +114,7 @@ func (a app) status() error {
 		fmt.Printf("%s %s\n", styled(os.Stdout, dim, tr("Selected backend:", "当前已选后端:")), styled(os.Stdout, bColor, backend))
 		return nil
 	}
-	if !a.ready(state.Port) {
+	if !a.ready(state.Port, state.Engine) {
 		return fmt.Errorf("Router PID %d is running but not ready; see logs", state.PID)
 	}
 	success(fmt.Sprintf(tr("Ready (%s)", "运行中 (%s)"), state.Engine))
@@ -102,8 +122,10 @@ func (a app) status() error {
 		fmt.Printf("%s %s\n", styled(os.Stdout, dim, tr("Selected engine:", "已切换目标引擎:")), styled(os.Stdout, bold, settings.Engine))
 		fmt.Println(styled(os.Stdout, yellow, tr("Run restart to use the selected engine.", "请运行 restart 以启用新选择的引擎。")))
 	}
-	fmt.Println(styled(os.Stdout, dim, tr("Routing: automatic | one loaded model at a time", "路由模式：自动按模型别名切换（同时加载 1 个模型）")))
-	a.printConnectionInfo(state.Port)
+	if !externalEngine(state.Engine) {
+		fmt.Println(styled(os.Stdout, dim, tr("Routing: automatic | one loaded model at a time", "路由模式：自动按模型别名切换（同时加载 1 个模型）")))
+	}
+	a.printConnectionInfo(state.Port, state.Engine)
 	return nil
 }
 
@@ -150,8 +172,10 @@ func (a app) start(exe string, port int, yes bool, m *menu) error {
 		return fmt.Errorf("port %d unavailable: %w", s.Port, err)
 	}
 	listener.Close()
-	if _, err := a.modelPreset(); err != nil {
-		return err
+	if !externalEngine(s.Engine) {
+		if _, err := a.modelPreset(); err != nil {
+			return err
+		}
 	}
 	if err := writeJSON(a.path("config", "settings.json"), s); err != nil {
 		return err
