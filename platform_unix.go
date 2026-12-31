@@ -131,24 +131,11 @@ func (a app) launchSupervisor(exe string, s settings, log *os.File) error {
 		}
 	}()
 	state := serverState{a.root, uint32(cmd.Process.Pid), uint64(time.Now().UnixNano()), s.Port, s.Engine}
-	if err := writeJSON(a.statePath(), state); err != nil {
+	if err := a.waitForStartup(state, done, log.Name()); err != nil {
 		return err
 	}
-	deadline := time.Now().Add(25 * time.Second)
-	for time.Now().Before(deadline) {
-		select {
-		case err := <-done:
-			return fmt.Errorf("Router exited: %v; see %s", err, log.Name())
-		case <-time.After(200 * time.Millisecond):
-			if a.ready(s.Port, s.Engine) {
-				started = true
-				success(fmt.Sprintf(tr("Ready (%s)", "启动成功 (%s)"), s.Engine))
-				a.printConnectionInfo(s.Port, s.Engine)
-				return nil
-			}
-		}
-	}
-	return fmt.Errorf("Router startup timed out; see %s", log.Name())
+	started = true
+	return nil
 }
 
 func configureEngineEnv(cmd *exec.Cmd, exe string) {
@@ -272,3 +259,4 @@ func engineDirectoryRemovable(path string) error {
 func engineLaunchError(binary string, err error) error {
 	return fmt.Errorf("llama-server --help failed: %w", err)
 }
+func startupReadBytes(pid uint32) uint64 { return 0 }

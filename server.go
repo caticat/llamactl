@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-
 	"strings"
 	"time"
 )
@@ -66,11 +65,18 @@ var loopbackClient = &http.Client{
 }
 
 func (a app) ready(port int, engine string) bool {
+	return a.checkReady(port, engine, nil)
+}
+
+func (a app) checkReady(port int, engine string, healthy func()) bool {
 	key, err := os.ReadFile(a.path("config", "server.key"))
 	if err != nil {
 		return false
 	}
 	for _, path := range []string{"/health", "/v1/models"} {
+		if path == "/v1/models" && healthy != nil {
+			healthy()
+		}
 		req, err := http.NewRequest("GET", endpoint(port)+path, nil)
 		if err != nil {
 			return false
@@ -203,4 +209,84 @@ func (a app) start(exe string, port int, yes bool, m *menu) error {
 	}
 	defer log.Close()
 	return a.launchSupervisor(exe, s, log)
+}
+
+const startupTimeout = 10 * time.Minute
+
+func startupLine(state serverState, elapsed time.Duration, bytes uint64, checking bool) string {
+	stage := tr("Starting", "启动中")
+	if externalEngine(state.Engine) {
+		stage = tr("Loading model", "加载模型")
+	}
+	if checking {
+		stage = tr("Checking API", "检查接口")
+	}
+	line := fmt.Sprintf("%s %s :%d  %02d:%02d / %02d:00", stage, state.Engine, state.Port, int(elapsed/time.Minute), int(elapsed/time.Second)%60, int(startupTimeout/time.Minute))
+	if bytes >= 1<<20 {
+		line += fmt.Sprintf(tr("  Read %.2f GiB", "  已读取 %.2f GiB"), float64(bytes)/(1<<30))
+	}
+	return line
+}
+
+func (a app) waitForStartup(state serverState, done <-chan error, logName string) error {
+	if err := writeJSON(a.statePath(), state); err != nil {
+		return err
+	}
+	start := time.Now()
+	live := isTerminalFile(os.Stderr)
+	interval := 15 * time.Second
+	if live {
+		interval = time.Second
+	}
+	var peak uint64
+	var checking bool
+	draw := func() {
+		if externalEngine(state.Engine) {
+			peak = max(peak, startupReadBytes(state.PID))
+		}
+		line := startupLine(state, time.Since(start), peak, checking)
+		if live {
+			fmt.Fprintf(os.Stderr, "\r%-68s", line)
+		} else {
+			fmt.Fprintln(os.Stderr, line)
+		}
+	}
+	draw()
+	lineOpen := live
+	defer func() {
+		if lineOpen {
+			fmt.Fprintln(os.Stderr)
+		}
+	}()
+	progress := time.NewTicker(interval)
+	defer progress.Stop()
+	poll := time.NewTicker(200 * time.Millisecond)
+	defer poll.Stop()
+	timeout := time.NewTimer(startupTimeout)
+	defer timeout.Stop()
+	for {
+		select {
+		case err := <-done:
+			return fmt.Errorf("Router exited: %v; see %s", err, logName)
+		case <-timeout.C:
+			return fmt.Errorf("Router startup timed out after %s; see %s", startupTimeout, logName)
+		case <-progress.C:
+			draw()
+		case <-poll.C:
+			if a.checkReady(state.Port, state.Engine, func() {
+				if !checking {
+					checking = true
+					draw()
+				}
+			}) {
+				if live {
+					fmt.Fprintln(os.Stderr)
+					lineOpen = false
+				}
+				success(fmt.Sprintf(tr("Ready (%s) in %s", "启动成功 (%s)，耗时 %s"), state.Engine, time.Since(start).Round(time.Millisecond)))
+				a.printConnectionInfo(state.Port, state.Engine)
+				return nil
+			}
+		}
+	}
 }

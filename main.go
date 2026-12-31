@@ -16,7 +16,7 @@ import (
 	"strings"
 )
 
-var version = "0.5.2"
+var version = "0.5.3"
 
 const help = `llamactl [--data ABSOLUTE_PATH] [--lang en|zh] COMMAND
 

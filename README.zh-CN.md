@@ -168,5 +168,6 @@ go build -trimpath -o dist/llamactl.exe .
 
 - **完全统一的运维与升级**：`start` / `stop` / `status` / `key` / `update [--tag TAG]` / `rollback` / `unsetup` 在三者上体验一致（`rollback` 同时支持跨引擎切回与同引擎版本回滚）。
 - **模型管理**：`import` 统一支持 GGUF、`.basalt` 模型包与 Strata JSON 配置；`install OWNER/REPO FILE` 支持 Hugging Face 上的 GGUF 与 `.basalt` 包；`uninstall` 外部导入条目时仅移除登记、保留原文件。
+- `start` 和 `restart` 最多等待 10 分钟。终端显示经过时间和接口检查阶段，Windows 上的 Strata、Basalt 还会显示进程累计读取量（含缓存读取，可能与模型大小不同）。引擎提前退出会立即报错。
 - `engine` 查看当前引擎和硬件推荐。停止服务后，运行 `setup --engine auto` 按 NVIDIA 算力和显存选择一次并保存。也可指定 `llama.cpp`、`strata` 或 `basalt`。首次配置外部引擎时在终端中选择模型。`start` 和 `restart` 沿用已保存的引擎，端口不可用时自动分配空闲端口并显示实际地址。
 - **模型发现与多模型切换**：`recommend` 根据硬件推荐引擎和模型，也可用 `--engine` 指定。`search` 面向 `llama.cpp` 的 GGUF 生态；Strata 通过自带安装器准备模型（在 `setup` 中选择）。`llama.cpp` 支持单次启动自动按别名切换多模型，而 `Basalt` 和 `Strata` 每次启动绑定单个模型/配置（需通过 `setup` 切换后 `restart` 生效）。随时运行 `setup` 即可在三种引擎间切换。

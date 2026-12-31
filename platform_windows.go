@@ -246,28 +246,11 @@ func (a app) launchSupervisor(exe string, s settings, log *os.File) error {
 		return err
 	}
 	state := serverState{a.root, uint32(cmd.Process.Pid), start, s.Port, s.Engine}
-	if err := writeJSON(a.statePath(), state); err != nil {
+	if err := a.waitForStartup(state, done, log.Name()); err != nil {
 		return err
 	}
-	timeout := 25 * time.Second
-	if externalEngine(s.Engine) {
-		timeout = 5 * time.Minute
-	}
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		select {
-		case err := <-done:
-			return fmt.Errorf("Router exited: %v; see %s", err, log.Name())
-		case <-time.After(200 * time.Millisecond):
-			if a.ready(s.Port, s.Engine) {
-				started = true
-				success(fmt.Sprintf(tr("Ready (%s)", "启动成功 (%s)"), s.Engine))
-				a.printConnectionInfo(s.Port, s.Engine)
-				return nil
-			}
-		}
-	}
-	return fmt.Errorf("Router startup timed out; see %s", log.Name())
+	started = true
+	return nil
 }
 
 type jobLimits struct {
@@ -445,3 +428,39 @@ func engineLaunchError(binary string, err error) error {
 }
 
 func configureEngineEnv(cmd *exec.Cmd, exe string) {}
+
+var getProcessIOCounters = kernel.NewProc("GetProcessIoCounters")
+
+// Strata starts its CUDA worker under Python. Count reads across the supervisor
+// tree, including cached I/O. This is activity, not a percentage of model size.
+func startupReadBytes(pid uint32) uint64 {
+	snapshot, err := syscall.CreateToolhelp32Snapshot(syscall.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return 0
+	}
+	defer syscall.CloseHandle(snapshot)
+	children := map[uint32][]uint32{}
+	var entry syscall.ProcessEntry32
+	entry.Size = uint32(unsafe.Sizeof(entry))
+	for err = syscall.Process32First(snapshot, &entry); err == nil; err = syscall.Process32Next(snapshot, &entry) {
+		children[entry.ParentProcessID] = append(children[entry.ParentProcessID], entry.ProcessID)
+	}
+	var bytes uint64
+	queue := []uint32{pid}
+	for len(queue) > 0 {
+		id := queue[0]
+		queue = append(queue[1:], children[id]...)
+		delete(children, id)
+		h, err := syscall.OpenProcess(0x1000, false, id)
+		if err != nil {
+			continue
+		}
+		var counters struct{ Reads, Writes, Other, ReadBytes, WriteBytes, OtherBytes uint64 }
+		ok, _, _ := getProcessIOCounters.Call(uintptr(h), uintptr(unsafe.Pointer(&counters)))
+		syscall.CloseHandle(h)
+		if ok != 0 {
+			bytes += counters.ReadBytes
+		}
+	}
+	return bytes
+}
