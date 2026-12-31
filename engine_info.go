@@ -87,7 +87,7 @@ func engineDevices(output string) memorySample {
 
 func (a app) gpuMemory() (memorySample, string) {
 	s, err := a.settings()
-	if err == nil && s.Engine != "" && !strings.HasSuffix(s.Engine, "-cpu") {
+	if err == nil && s.Engine != "" && !externalEngine(s.Engine) && !strings.HasSuffix(s.Engine, "-cpu") {
 		if executable, err := a.engine(s.Engine); err == nil {
 			if output, err := readTool(executable, "--list-devices"); err == nil {
 				if sample := engineDevices(output); sample.freeMiB != 0 {

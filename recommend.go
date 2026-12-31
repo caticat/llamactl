@@ -227,6 +227,7 @@ func showEstimates(label string, sample memorySample, models []modelCandidate, r
 
 func (a app) recommend(args []string, m *menu) ([]string, error) {
 	f := flag.NewFlagSet("recommend", flag.ContinueOnError)
+	family := f.String("engine", "auto", "auto, llama.cpp, strata or basalt")
 	refresh := f.Bool("refresh", false, "refresh the catalog from the public project")
 	cpu := f.Bool("cpu", false, "show only RAM-based options")
 	vram := f.Uint64("vram-mib", 0, "use this explicit GPU memory budget")
@@ -236,9 +237,47 @@ func (a app) recommend(args []string, m *menu) ([]string, error) {
 	if *cpu && *vram != 0 {
 		return nil, errors.New("--cpu and --vram-mib are mutually exclusive")
 	}
+	if *family != "auto" && *family != llamaEngine && !externalEngine(*family) {
+		return nil, errors.New("unknown recommendation engine")
+	}
+	if (*cpu || *vram != 0) && externalEngine(*family) {
+		return nil, errors.New("--cpu and --vram-mib apply to llama.cpp only")
+	}
 	s, err := a.settings()
 	if err != nil {
 		return nil, err
+	}
+	if !*cpu && *vram == 0 && *family != llamaEngine {
+		h := hardwareAdvice()
+		if *family != "auto" {
+			h.family = *family
+		}
+		if h.family == basaltEngine {
+			if _, err := basaltGPU(); err != nil {
+				return nil, err
+			}
+		}
+		if externalEngine(h.family) {
+			fmt.Printf(tr("Recommended for %s (%.1f GiB VRAM)\n", "%s 模型推荐（显存 %.1f GiB）\n"), h.family, float64(h.totalMiB)/1024)
+			fmt.Println(h.modelHint())
+			fmt.Println("llamactl setup --engine " + h.family)
+			if m != nil && !*refresh {
+				choice, err := m.choose(tr("Prepare model", "准备模型"), []string{
+					h.family + tr(" setup wizard (stop Router first)", " 安装向导（需先停止服务）"),
+					tr("Browse llama.cpp GGUF models", "浏览 llama.cpp GGUF 模型"),
+				}, -1)
+				if err != nil {
+					return nil, err
+				}
+				if choice == 0 {
+					return nil, a.dispatch("", m, []string{"setup", "--engine", h.family})
+				}
+			}
+			if *family != "auto" && m == nil {
+				return nil, nil
+			}
+			fmt.Println("\nllama.cpp / GGUF")
+		}
 	}
 	catalog, err := a.catalog(*refresh)
 	if err != nil {

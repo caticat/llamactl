@@ -251,7 +251,7 @@ func (m *menu) modelsSubmenu(engineID string) ([]string, error) {
 			tr("List registered models (list)", "查看已登记的模型 (list)"),
 			tr("Import a local model / pack / profile (import)", "导入本地模型 / 模型包 / 配置 (import)"),
 			tr("Remove or unregister a model (uninstall)", "删除或移除模型登记 (uninstall)"),
-			tr("Recommend GGUF models for llama.cpp (recommend)", "为 llama.cpp 推荐 GGUF 模型 (recommend)"),
+			tr("Recommend models by hardware (recommend)", "按硬件推荐引擎和模型 (recommend)"),
 			tr("Install GGUF / .basalt from Hugging Face (install)", "从 Hugging Face 下载 GGUF / .basalt (install)"),
 			tr("Search Hugging Face GGUF repos (search)", "搜索 Hugging Face GGUF 仓库 (search)"),
 		}

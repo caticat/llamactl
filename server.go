@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
+
 	"strings"
 	"time"
 )
@@ -34,6 +34,7 @@ func (a app) requireStopped() error {
 }
 
 func (a app) printConnectionInfo(port int, engine string) {
+	fmt.Printf(tr("Port: %d\n", "实际端口：%d\n"), port)
 	fmt.Printf("%s %s\n", styled(os.Stdout, dim, "Base URL:"), styled(os.Stdout, cyan, endpoint(port)+"/v1"))
 	if key, err := a.key(false); err == nil {
 		fmt.Printf("%s %s\n", styled(os.Stdout, dim, "API Key: "), styled(os.Stdout, bold, key))
@@ -129,6 +130,22 @@ func (a app) status() error {
 	return nil
 }
 
+func availablePort(preferred int) (int, error) {
+	if preferred < 1 || preferred > 65535 {
+		return 0, errors.New("invalid port")
+	}
+	l, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: preferred})
+	if err != nil {
+		alt, fallbackErr := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if fallbackErr != nil {
+			return 0, fmt.Errorf("port %d unavailable: %v; fallback: %w", preferred, err, fallbackErr)
+		}
+		l = alt
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port, nil
+}
+
 func (a app) start(exe string, port int, yes bool, m *menu) error {
 	if running, _, err := a.isRunning(); err != nil {
 		return err
@@ -140,17 +157,14 @@ func (a app) start(exe string, port int, yes bool, m *menu) error {
 		return err
 	}
 	if s.Engine == "" {
-		backend := ""
-		if !yes {
-			if m == nil {
-				return errors.New("no engine selected; run setup first or start --yes")
-			}
-			backend, err = m.backend(a, tr("No engine selected. Choose a backend to set up", "尚未配置引擎，请选择要安装的后端"))
-			if err != nil {
-				return err
-			}
+		if yes {
+			err = a.setup("")
+		} else if m != nil {
+			err = a.configureEngine(m, nil)
+		} else {
+			return errors.New("no engine selected; run setup first or start --yes")
 		}
-		if err := a.setup(backend); err != nil {
+		if err != nil {
 			return err
 		}
 		s, err = a.settings()
@@ -167,11 +181,14 @@ func (a app) start(exe string, port int, yes bool, m *menu) error {
 	if port != 0 {
 		s.Port = port
 	}
-	listener, err := net.Listen("tcp4", "127.0.0.1:"+strconv.Itoa(s.Port))
+	actual, err := availablePort(s.Port)
 	if err != nil {
-		return fmt.Errorf("port %d unavailable: %w", s.Port, err)
+		return err
 	}
-	listener.Close()
+	if actual != s.Port {
+		fmt.Printf(tr("Port %d unavailable, using %d\n", "端口 %d 不可用，改用 %d\n"), s.Port, actual)
+		s.Port = actual
+	}
 	if !externalEngine(s.Engine) {
 		if _, err := a.modelPreset(); err != nil {
 			return err

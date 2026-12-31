@@ -16,7 +16,7 @@ import (
 	"strings"
 )
 
-var version = "0.5.1"
+var version = "0.5.2"
 
 const help = `llamactl [--data ABSOLUTE_PATH] [--lang en|zh] COMMAND
 
@@ -31,7 +31,8 @@ Run & connect
   key [show|path|rotate]                         Show, locate or rotate the API key
 
 Models
-  recommend [--refresh] [--cpu | --vram-mib N]   Suggest models for this PC
+  recommend [--engine auto|llama.cpp|strata|basalt]  Suggest models for this PC
+  recommend [--refresh] [--cpu | --vram-mib N]   Browse GGUF models
   install OWNER/REPO FILE [ALIAS]                Download and register a GGUF model
   list                                           Show local model aliases
   import FILE [ALIAS]                            Register a GGUF, Basalt pack or Strata profile
@@ -39,6 +40,8 @@ Models
   search [--limit N] [--urls] QUERY              Search Hugging Face GGUF repositories
 
 Engine
+  engine                                         Show current and recommended engine
+  setup --engine auto|llama.cpp|strata|basalt    Select and save engine
   setup [--backend cpu|vulkan|cuda]              Prepare or switch the llama.cpp backend
   update [--tag TAG]                             Update the active engine (llama.cpp, Strata, Basalt)
   rollback                                       Switch back to the previous engine or version
@@ -66,7 +69,8 @@ const helpZH = `llamactl [--data 绝对路径] [--lang en|zh] 命令
   key [show|path|rotate]                         查看 API 密钥、密钥路径或更换密钥
 
 模型管理
-  recommend [--refresh] [--cpu | --vram-mib N]   按本机显存/内存推荐并安装模型
+  recommend [--engine auto|llama.cpp|strata|basalt]  按硬件或指定引擎推荐模型
+  recommend [--refresh] [--cpu | --vram-mib N]   按显存/内存推荐 GGUF 模型
   install OWNER/REPO FILE [ALIAS]                从 Hugging Face 下载并注册 GGUF 模型
   list                                           查看已安装的本地模型
   import FILE [ALIAS]                            导入 GGUF、Basalt 模型包或 Strata 配置
@@ -74,6 +78,8 @@ const helpZH = `llamactl [--data 绝对路径] [--lang en|zh] 命令
   search [--limit N] [--urls] QUERY              搜索 Hugging Face GGUF 仓库
 
 引擎管理
+  engine                                         显示当前和推荐引擎
+  setup --engine auto|llama.cpp|strata|basalt    自动选择或指定引擎并保存
   setup [--backend cpu|vulkan|cuda]              准备或切换 llama.cpp 后端
   update [--tag TAG]                             升级当前引擎到最新版（llama.cpp / Strata / Basalt）
   rollback                                       回滚到上一个引擎或上一版本
@@ -217,6 +223,11 @@ func (a app) dispatch(exe string, m *menu, args []string) error {
 			return err
 		}
 		return a.dispatch(exe, m, []string{"install", repo})
+	case "engine":
+		if len(operands) != 0 {
+			return errors.New("usage: engine")
+		}
+		return a.showAdvice(hardwareAdvice())
 	case "recommend":
 		installArgs, err := a.recommend(operands, m)
 		if err != nil || len(installArgs) == 0 {
@@ -337,92 +348,7 @@ func (a app) dispatch(exe string, m *menu, args []string) error {
 		}
 		return nil
 	case "setup":
-		f := flag.NewFlagSet(command, flag.ContinueOnError)
-		family := f.String("engine", "llama.cpp", "llama.cpp, strata or basalt")
-		binary := f.String("exe", "", "absolute path to the engine executable")
-		directory := f.String("dir", "", "absolute path to the Strata Terminal installation")
-		model := f.String("model", "", "model pack, Strata profile path, or registered alias")
-		backend := f.String("backend", "", "cpu, vulkan or cuda (defaults to selected backend or cpu)")
-		if err := parse(f, operands); err != nil {
-			return err
-		}
-		if m != nil && len(operands) == 0 && runtime.GOOS == "windows" && runtime.GOARCH == "amd64" {
-			engineLabels := []string{
-				tr("llama.cpp (GGUF, multi-model Router)", "llama.cpp（GGUF，原生多模型自动切换）"),
-				tr("Strata (experimental, Windows x64)", "Strata（实验性，Windows x64）"),
-			}
-			engineChoices := []string{"llama.cpp", strataEngine}
-			if _, gpuErr := basaltGPU(); gpuErr == nil {
-				engineLabels = append(engineLabels, tr("Basalt (experimental, Blackwell detected)", "Basalt（实验性，已检测到 Blackwell 显卡）"))
-				engineChoices = append(engineChoices, basaltEngine)
-			} else {
-				engineLabels = append(engineLabels, tr("Basalt (experimental, requires RTX 50 Blackwell GPU)", "Basalt（实验性，需要 RTX 50 系列 Blackwell 显卡）"))
-				engineChoices = append(engineChoices, basaltEngine)
-			}
-			defaultChoice := 0
-			if s, err := a.settings(); err == nil {
-				for i, c := range engineChoices {
-					if c == s.Engine {
-						defaultChoice = i
-						engineLabels[i] += tr("  [current]", "  [当前]")
-						break
-					}
-				}
-			}
-			choice, err := m.choose(tr("Select an inference engine", "选择推理引擎"), engineLabels, defaultChoice)
-			if err != nil {
-				return err
-			}
-			switch engineChoices[choice] {
-			case strataEngine:
-				return a.guidedStrata(m)
-			case basaltEngine:
-				return a.guidedBasalt(m)
-			}
-		}
-		if *family == "strata" {
-			if *backend != "" || *binary != "" {
-				return errors.New("Strata setup accepts --dir and --model")
-			}
-			if *directory == "" {
-				if *model == "" {
-					if m != nil {
-						return a.guidedStrata(m)
-					}
-					return errors.New("run setup in a terminal or supply Strata --model")
-				}
-				if err := a.requireStopped(); err != nil {
-					return err
-				}
-				if _, err := a.resolveEngineModel(*model, strataEngine); err != nil {
-					return err
-				}
-				*directory, err = a.installStrata()
-				if err != nil {
-					return err
-				}
-			}
-			return a.setupStrata(*directory, *model)
-		}
-		if *family == "basalt" {
-			if *backend != "" || *directory != "" {
-				return errors.New("Basalt setup accepts --exe and --model")
-			}
-			if *binary == "" && *model == "" && m != nil {
-				return a.guidedBasalt(m)
-			}
-			return a.setupBasalt(*binary, *model)
-		}
-		if *family != "llama.cpp" || *binary != "" || *model != "" || *directory != "" {
-			return errors.New("invalid setup engine options")
-		}
-		if m != nil && len(operands) == 0 {
-			*backend, err = m.backend(a, tr("Select an engine backend", "选择推理引擎后端"))
-			if err != nil {
-				return err
-			}
-		}
-		return a.setup(*backend)
+		return a.configureEngine(m, operands)
 	case "unsetup":
 		f := flag.NewFlagSet(command, flag.ContinueOnError)
 		yes := f.Bool("yes", false, "confirm removal of engines")
@@ -593,3 +519,119 @@ func confirm(prompt string) bool {
 }
 
 func endpoint(port int) string { return "http://127.0.0.1:" + strconv.Itoa(port) }
+
+func (a app) configureEngine(m *menu, operands []string) error {
+	var err error
+	f := flag.NewFlagSet("setup", flag.ContinueOnError)
+	family := f.String("engine", "llama.cpp", "auto, llama.cpp, strata or basalt")
+	binary := f.String("exe", "", "absolute path to the engine executable")
+	directory := f.String("dir", "", "absolute path to the Strata Terminal installation")
+	model := f.String("model", "", "model pack, Strata profile path, or registered alias")
+	backend := f.String("backend", "", "cpu, vulkan or cuda (defaults to selected backend or cpu)")
+	if err := parse(f, operands); err != nil {
+		return err
+	}
+	if m != nil && len(operands) == 0 && runtime.GOOS == "windows" && runtime.GOARCH == "amd64" {
+		engineLabels := []string{
+			tr("llama.cpp (GGUF, multi-model Router)", "llama.cpp（GGUF，原生多模型自动切换）"),
+			tr("Strata (experimental, Windows x64)", "Strata（实验性，Windows x64）"),
+		}
+		engineChoices := []string{"llama.cpp", strataEngine}
+		if _, gpuErr := basaltGPU(); gpuErr == nil {
+			engineLabels = append(engineLabels, tr("Basalt (experimental, Blackwell detected)", "Basalt（实验性，已检测到 Blackwell 显卡）"))
+			engineChoices = append(engineChoices, basaltEngine)
+		} else {
+			engineLabels = append(engineLabels, tr("Basalt (experimental, requires RTX 50 Blackwell GPU)", "Basalt（实验性，需要 RTX 50 系列 Blackwell 显卡）"))
+			engineChoices = append(engineChoices, basaltEngine)
+		}
+		advice := hardwareAdvice()
+		engineLabels = append(engineLabels, tr("Automatic selection", "自动选择")+" ("+advice.family+")")
+		engineChoices = append(engineChoices, "auto")
+		defaultChoice := len(engineChoices) - 1
+		if s, err := a.settings(); err == nil {
+			for i, c := range engineChoices {
+				if c == s.Engine || (c == llamaEngine && s.Engine != "" && !externalEngine(s.Engine)) {
+					defaultChoice = i
+					engineLabels[i] += tr("  [current]", "  [当前]")
+					break
+				}
+			}
+		}
+		choice, err := m.choose(tr("Select an inference engine", "选择推理引擎"), engineLabels, defaultChoice)
+		if err != nil {
+			return err
+		}
+		*family = engineChoices[choice]
+	}
+	if *family == "auto" {
+		if *backend != "" || *binary != "" || *directory != "" || *model != "" {
+			return errors.New("setup --engine auto does not accept manual options")
+		}
+		h := hardwareAdvice()
+		*family = h.family
+		if *family == llamaEngine {
+			*backend = h.backend
+		}
+		fmt.Println(tr("Recommended engine:", "推荐引擎："), *family)
+	}
+	if externalEngine(*family) && *model == "" && *binary == "" && *directory == "" && *backend == "" {
+		s, err := a.settings()
+		if err != nil {
+			return err
+		}
+		if m != nil {
+			if *family == strataEngine {
+				return a.guidedStrata(m)
+			}
+			return a.guidedBasalt(m)
+		}
+		if *family == strataEngine && s.Strata != nil {
+			return a.setupStrata(s.Strata.Directory, s.Strata.Profile)
+		}
+		if *family == basaltEngine && s.Basalt != nil {
+			return a.setupBasaltWithPython(s.Basalt.Executable, s.Basalt.Model, s.Basalt.Python)
+		}
+		return fmt.Errorf("run llamactl setup --engine %s in a terminal to prepare a model", *family)
+	}
+	if *family == "strata" {
+		if *backend != "" || *binary != "" {
+			return errors.New("Strata setup accepts --dir and --model")
+		}
+		if *directory == "" {
+
+			if err := a.requireStopped(); err != nil {
+				return err
+			}
+			if _, err := a.resolveEngineModel(*model, strataEngine); err != nil {
+				return err
+			}
+			*directory, err = a.installStrata()
+			if err != nil {
+				return err
+			}
+		}
+		return a.setupStrata(*directory, *model)
+	}
+	if *family == "basalt" {
+		if *backend != "" || *directory != "" {
+			return errors.New("Basalt setup accepts --exe and --model")
+		}
+
+		return a.setupBasalt(*binary, *model)
+	}
+	if *family != "llama.cpp" || *binary != "" || *model != "" || *directory != "" {
+		return errors.New("invalid setup engine options")
+	}
+	if m != nil && len(operands) == 0 && *backend == "" {
+		*backend, err = m.backend(a, tr("Select an engine backend", "选择推理引擎后端"))
+		if err != nil {
+			return err
+		}
+	}
+	if *backend == "" && *family == llamaEngine && len(operands) > 0 {
+		if s, e := a.settings(); e == nil && (externalEngine(s.Engine) || s.Engine == "") {
+			*backend = hardwareAdvice().backend
+		}
+	}
+	return a.setup(*backend)
+}
